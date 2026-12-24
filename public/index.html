@@ -208,12 +208,13 @@ _________________________________________________________ -->
                             </a>\
                             <div class="text">\
                                 <h3><a href="detail.html?id=' + element.id + '">' + element.name + '</a></h3>\
-                                <p class="price">$' + element.price + '</p>\
+                                <p class="price" data-price="' + Number(element.price) + '">$' + Number(element.price).toFixed(2) + '</p>\
                             </div>\
                         </div>\
                     </div>'
                     );
                 });
+                showMemberPrices();
                 $('.product-slider').owlCarousel({
                     navigation: true, // Show next and prev buttons
                     slideSpeed: 300,

@@ -239,6 +239,14 @@
                                 <td>Order subtotal</td>
                                 <th id="orderSubtotal">$0.00</th>
                             </tr>
+                            <tr id="orderMemberRow" style="display: none;">
+                                <td>Premium discount <span id="orderMemberPercent" class="label label-warning"></span></td>
+                                <th id="orderMemberDiscount">-$0.00</th>
+                            </tr>
+                            <tr id="orderDiscountRow" style="display: none;">
+                                <td>Discount <span id="orderDiscountCode" class="label label-success"></span></td>
+                                <th id="orderDiscount">-$0.00</th>
+                            </tr>
                             <tr>
                                 <td>Shipping and handling</td>
                                 <th id="orderShipping">$0.00</th>
@@ -254,6 +262,7 @@
                             </tbody>
                         </table>
                     </div>
+                    <div id="premium-summary" aria-live="polite"></div>
 
                 </div>
 
@@ -264,20 +273,22 @@
                     </div>
                     <p class="text-muted">If you have a coupon code, please
                         enter it in the box below.</p>
-                    <form>
+                    <form onsubmit="return applyCouponFromInput();">
                         <div class="input-group">
 
-                            <input type="text" class="form-control">
+                            <input type="text" id="coupon-code" class="form-control" maxlength="32"
+                                   placeholder="e.g. WELCOME10" aria-label="Coupon code">
 
                                 <span class="input-group-btn">
 
-					<button class="btn btn-primary" type="button"><i
+					<button id="coupon-apply" class="btn btn-primary" type="submit" title="Apply coupon"><i
                             class="fa fa-gift"></i></button>
 
 				    </span>
                         </div>
                         <!-- /input-group -->
                     </form>
+                    <div id="coupon-message" style="margin-top: 10px;" aria-live="polite"></div>
                 </div>
 
             </div>
@@ -356,22 +367,216 @@ _________________________________________________________ -->
 		next();
 	}
 
+    // Checkout totals. The discount shown here is a preview; the orders service re-checks the
+    // coupon against the cart when the order is placed and charges what it computes.
+    // Premium members: 10% off the items first, then the coupon on what is left, and free shipping.
+    var checkout = {subtotal: 0, discount: 0, coupon: "", couponType: "", couponValue: 0, membership: null};
+
+    function cents(n) {
+        return Math.round((Number(n) || 0) * 100);
+    }
+
+    // Coupon discount on a given base, the same way the orders service computes it (used for "with Premium" previews).
+    function couponDiscountOn(base) {
+        if (!checkout.coupon) {
+            return 0;
+        }
+        var d = checkout.couponType === 'PERCENTAGE' ? Math.round(cents(base) * checkout.couponValue / 100) : cents(checkout.couponValue);
+        return Math.min(d, cents(base)) / 100;
+    }
+
+    function priceFor(member) {
+        var m = checkout.membership || {discountPercent: 10, standardShipping: 4.99};
+        var memberDiscount = member ? memberDiscountOf(checkout.subtotal, m.discountPercent) : 0;
+        var base = (cents(checkout.subtotal) - cents(memberDiscount)) / 100;
+        // For the current status use the discount the server confirmed; for the other status, preview it.
+        var current = !!(checkout.membership && checkout.membership.member) === member;
+        var discount = current ? checkout.discount : couponDiscountOn(base);
+        var shipping = member ? 0 : Number(m.standardShipping);
+        var total = Math.max(cents(base) - cents(discount), 0) + cents(shipping);
+        return {memberDiscount: memberDiscount, discount: discount, shipping: shipping, total: total / 100};
+    }
+
+    function renderPremiumSummary() {
+        var box = $('#premium-summary').empty();
+        var m = checkout.membership;
+        if (!m || checkout.subtotal <= 0) {
+            return;
+        }
+        var withPremium = priceFor(true), without = priceFor(false);
+        var saving = (cents(without.total) - cents(withPremium.total)) / 100;
+        var what = m.discountPercent + '% off your items and free shipping';
+        if (m.member) {
+            box.append($('<div class="alert alert-warning"></div>')
+                .append('<i class="fa fa-star"></i> ')
+                .append($('<strong></strong>').text('Premium member: you save ' + formatMoney(saving) + ' on this order'))
+                .append(document.createTextNode(' (' + what + ').')));
+            return;
+        }
+        var offer = $('<div class="alert alert-info"></div>')
+            .append('<i class="fa fa-star-o"></i> ')
+            .append($('<strong></strong>').text('Save ' + formatMoney(saving) + ' on this order with Premium'))
+            .append(document.createTextNode(': ' + what + '. Premium costs ' + formatMoney(m.fee) + ' a year. '));
+        if (m.loggedIn) {
+            offer.append($('<button type="button" id="premium-join" class="btn btn-warning btn-sm"></button>')
+                .text('Join Premium for ' + formatMoney(m.fee)).click(function () {
+                if (!window.confirm('Join Premium for ' + formatMoney(m.fee) + ' a year? Your saved card will be charged now and '
+                        + 'each year until you cancel.')) {
+                    return;
+                }
+                var button = $(this).prop('disabled', true);
+                joinPremium().done(function () {
+                    // Reload so prices, coupon and totals are all re-checked as a member.
+                    location.reload();
+                }).fail(function (jqXHR) {
+                    button.prop('disabled', false);
+                    offer.find('.premium-error').remove();
+                    offer.append($('<div class="premium-error text-danger"></div>').text(membershipError(jqXHR)));
+                });
+            }));
+        } else {
+            offer.append($('<a href="#" data-toggle="modal" data-target="#login-modal">Log in to join</a>'));
+        }
+        box.append(offer);
+    }
+
+    // Item rows: each line's share of the member discount (shares add up exactly to the summary's discount).
+    function renderLineDiscounts(member, memberDiscount) {
+        var rows = $('#cart-list tr.item');
+        var lines = rows.map(function () { return Number($(this).attr('data-line-cents')) || 0; }).get();
+        var shares = member ? allocateDiscount(lines, cents(memberDiscount)) : lines.map(function () { return 0; });
+        rows.each(function (i) {
+            $(this).find('.line-discount').text(shares[i] ? '-' + formatMoney(shares[i] / 100) : '$0.00');
+            $(this).find('.line-total').text(formatMoney((lines[i] - shares[i]) / 100));
+        });
+    }
+
+    function renderSummary() {
+        var member = !!(checkout.membership && checkout.membership.member);
+        var price = priceFor(member);
+        renderLineDiscounts(member, price.memberDiscount);
+        $('#cartTotal').text('$' + checkout.subtotal.toFixed(2));
+        $('#orderSubtotal').text('$' + checkout.subtotal.toFixed(2));
+        if (member) {
+            $('#orderMemberPercent').text(checkout.membership.discountPercent + '% off');
+            $('#orderMemberDiscount').text('-' + formatMoney(price.memberDiscount));
+            $('#orderMemberRow').show();
+            $('#orderShipping').empty()
+                .append($('<del class="text-muted"></del>').text(formatMoney(checkout.membership.standardShipping)))
+                .append(' Free');
+        } else {
+            $('#orderMemberRow').hide();
+            $('#orderShipping').text(formatMoney(price.shipping));
+        }
+        renderPremiumSummary();
+        if (checkout.coupon) {
+            $('#orderDiscountCode').text(checkout.coupon);
+            $('#orderDiscount').text('-$' + checkout.discount.toFixed(2));
+            $('#orderDiscountRow').show();
+        } else {
+            $('#orderDiscountRow').hide();
+        }
+        $('#orderGrandTotal').text(formatMoney(price.total));
+    }
+
+    function couponMessage(kind, text, removable) {
+        var box = $('<div class="alert"></div>').addClass('alert-' + kind).text(text);
+        if (removable) {
+            box.append(' ').append($('<a href="#">Remove</a>').click(function (e) {
+                e.preventDefault();
+                removeCoupon();
+            }));
+        }
+        $('#coupon-message').empty().append(box);
+    }
+
+    function removeCoupon() {
+        clearAppliedCoupon();
+        checkout.coupon = "";
+        checkout.couponType = "";
+        checkout.couponValue = 0;
+        checkout.discount = 0;
+        $('#coupon-code').val('');
+        $('#coupon-message').empty();
+        renderSummary();
+    }
+
+    // quiet: re-checking a remembered coupon on page load (e.g. after the basket changed).
+    function applyCoupon(code, quiet) {
+        code = $.trim(code || "").toUpperCase();
+        if (!code) {
+            couponMessage('warning', 'Enter a coupon code.');
+            return;
+        }
+        $('#coupon-apply').prop('disabled', true);
+        $.ajax({
+            url: '/coupons/' + encodeURIComponent(code),
+            type: 'GET',
+            dataType: 'json',
+            cache: false
+        }).done(function (result) {
+            if (result && result.valid) {
+                setAppliedCoupon(result.code);
+                checkout.coupon = result.code;
+                checkout.couponType = result.type;
+                checkout.couponValue = Number(result.value) || 0;
+                checkout.discount = Number(result.discount) || 0;
+                $('#coupon-code').val(result.code);
+                couponMessage('success', result.message + ' You save $' + checkout.discount.toFixed(2) + '.', true);
+            } else {
+                clearAppliedCoupon();
+                checkout.coupon = "";
+                checkout.couponType = "";
+                checkout.couponValue = 0;
+                checkout.discount = 0;
+                var text = (result && result.message) || 'Coupon is not valid.';
+                couponMessage('danger', quiet ? 'Your coupon was removed: ' + text : text);
+            }
+            renderSummary();
+        }).fail(function (jqXHR) {
+            var text = (jqXHR.responseJSON && jqXHR.responseJSON.message) || 'Could not check the coupon right now. Please try again.';
+            if (jqXHR.status === 401) {
+                // Not logged in: the code is kept and checked again after login.
+                checkout.coupon = "";
+                checkout.couponType = "";
+                checkout.couponValue = 0;
+                checkout.discount = 0;
+                renderSummary();
+            }
+            couponMessage(jqXHR.status === 401 || jqXHR.status === 429 ? 'warning' : 'danger', text);
+        }).always(function () {
+            $('#coupon-apply').prop('disabled', false);
+        });
+    }
+
+    function applyCouponFromInput() {
+        applyCoupon($('#coupon-code').val(), false);
+        return false;
+    }
+
     $(document).ready(function () {
         $.ajaxSetup({
             contentType: "application/json; charset=utf-8"
+        });
+
+        getMembership().done(function (m) {
+            checkout.membership = m;
+            renderSummary();
         });
 
         $.getJSON('/cart', {}, function (data) {
             if (data != null) {
                 var cartTotal = 0;
                 var numItemsInCart = 0;
-                var shipping = 4.99;
                 var orderPlaced = false;
+                var pending = $.grep(data, function (e) {
+                    return e != null && e.itemId != null && e.itemId != "null";
+                }).length;
                 $.each(data, function (index, element) {
                     if (element != null && element.itemId != null && element.itemId != "null") {
                         $.getJSON('/catalogue/' + element.itemId, function (data) {
                             console.log(JSON.stringify(data));
-                            $('#cart-list').append(' <tr class="item">\
+                            $('#cart-list').append(' <tr class="item" data-line-cents="' + (element.quantity * Math.round(data.price * 100)) + '">\
                                                 <input class="id" type="hidden" value="' + data.id + '">\
                                                 <td>\
                                                     <a href="#">\
@@ -385,8 +590,8 @@ _________________________________________________________ -->
                                                     <input type="number" min="1" value="' + element.quantity + '" class="form-control">\
                                                 </td>\
                                                 <td>$' + data.price.toFixed(2) + '</td>\
-                                                <td>$0.00</td>\
-                                                <td>$' + (element.quantity * data.price).toFixed(2) + '</td>\
+                                                <td class="line-discount">$0.00</td>\
+                                                <td class="line-total">$' + (element.quantity * data.price).toFixed(2) + '</td>\
                                                 <td>\
                                                     <a href="#" onclick="deleteFromCart(\'' + data.id + '\')"><i class="fa fa-trash-o"></i></a>\
                                                 </td>\
@@ -398,25 +603,33 @@ _________________________________________________________ -->
                             console.log("Final counts: $" + cartTotal + ", with " + numItemsInCart + " items.");
                             $('#orderButton').prop('disabled', false);
                             if ($('p#address').text() === 'No address saved for user.' || $('p#number').text() === 'No credit card saved for user.') {
-                                $('#orderButton').click(function(event) {
+                                $('#orderButton').off('click').click(function(event) {
                                     event.stopPropagation();
                                     event.preventDefault();
                                     $("#user-message").html('<div class="alert alert-danger alert-dismissible" role="alert"><button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button> Could not place order. Missing shipping or payment information.</div>');
                                     return false;
                                 });
                             } else {
-                                $('#orderButton').click(function(event) {
+                                $('#orderButton').off('click').click(function(event) {
                                     if (orderPlaced == false) {
                                       orderPlaced = true;
-                                      return order();
+                                      // Allow another attempt if the order was rejected (e.g. coupon no longer valid).
+                                      orderPlaced = order();
+                                      if (!orderPlaced && getAppliedCoupon()) {
+                                          applyCoupon(getAppliedCoupon(), true);
+                                      }
+                                      return orderPlaced;
 				    }
                                 });
                             }
                             $('#numItemsInCart').text('You currently have ' + numItemsInCart + ' item(s) in your cart.');
-                            $('#cartTotal').text('$' + cartTotal.toFixed(2));
-                            $('#orderSubtotal').text('$' + cartTotal.toFixed(2));
-                            $('#orderShipping').text('$' + shipping.toFixed(2));
-                            $('#orderGrandTotal').text('$' + (cartTotal + shipping).toFixed(2));
+                            checkout.subtotal = cartTotal;
+                            renderSummary();
+                            pending--;
+                            if (pending === 0 && getAppliedCoupon()) {
+                                // Cart contents may have changed since the coupon was applied.
+                                applyCoupon(getAppliedCoupon(), true);
+                            }
                         });
                     }
                 });
@@ -477,12 +690,13 @@ _________________________________________________________ -->
                                     </a>\
                                     <div class="text">\
                                         <h3><a href="detail.html?id=' + element.id + '">' + element.name + '</a></h3>\
-                                        <p class="price">$' + element.price + '</p>\
+                                        <p class="price" data-price="' + Number(element.price) + '">$' + Number(element.price).toFixed(2) + '</p>\
                                     </div>\
                                 </div>\
                             </div>'
                     );
                 });
+                showMemberPrices('#youMayAlsoLike');
             }
         }).always(
                 $(window).trigger('resize')

@@ -77,6 +77,10 @@ _________________________________________________________ -->
                                 <a href="customer-orders.html"><i
                                         class="fa fa-list"></i> My orders</a>
                             </li>
+                            <li>
+                                <a href="customer-membership.html"><i
+                                        class="fa fa-star"></i> Premium membership</a>
+                            </li>
                             <!--<li>-->
                             <!--<a href="customer-wishlist.html"><i-->
                             <!--class="fa fa-heart"></i> My wishlist</a>-->
@@ -130,6 +134,18 @@ _________________________________________________________ -->
                                 </th>
                                 <th id="orderSubtotal"></th>
                             </tr>
+                            <tr id="orderMemberRow" style="display: none;">
+                                <th colspan="5" class="text-right">Premium discount
+                                    <span id="orderMemberPercent" class="label label-warning"></span>
+                                </th>
+                                <th id="orderMemberDiscount"></th>
+                            </tr>
+                            <tr id="orderDiscountRow" style="display: none;">
+                                <th colspan="5" class="text-right">Discount
+                                    <span id="orderDiscountCode" class="label label-success"></span>
+                                </th>
+                                <th id="orderDiscount"></th>
+                            </tr>
                             <tr>
                                 <th colspan="5" class="text-right">Shipping and
                                     handling
@@ -145,6 +161,7 @@ _________________________________________________________ -->
 
                     </div>
                     <!-- /.table-responsive -->
+                    <div id="orderPremiumSavings" class="alert alert-warning" style="display: none;"></div>
 
                     <div class="row addresses">
                         <div class="col-md-6">
@@ -200,60 +217,88 @@ _________________________________________________________ -->
 
 <script>
     $(document).ready(function () {
-        var orderUrl = $.query.get('order') ? $.query.get('order') : "#";
+        var requested = String($.query.get('order') || "");
+        var orderUrl = /^\/orders\/[a-f0-9]{24}$/.test(requested) ? requested : "#";
         console.log("getting " + orderUrl);
         $.getJSON(orderUrl, {}, function (data) {
             var selfRef = data._links.self.href;
             var split = selfRef.split("/");
             var id = split[split.length - 1];
-            var cartTotal = 0;
-            var numItemsInCart = 0;
-            var shipping = 4.99;
-            //$('#orderTotal').text('$' + data.total.toFixed(2));
+            var order = data;
+            // Orders placed before coupons existed have no subtotal/shipping stored: derive them.
+            var itemsSubtotal = 0;
+            $.each(order.items, function (index, item) {
+                itemsSubtotal += item.quantity * item.unitPrice;
+            });
+            var hasBreakdown = order.subtotal != null && order.subtotal > 0;
+            var subtotal = hasBreakdown ? order.subtotal : itemsSubtotal;
+            var discount = order.discount || 0;
+            var shipping = hasBreakdown ? order.shipping : 4.99;
+            $('#orderSubtotal').text('$' + subtotal.toFixed(2));
+            $('#orderShipping').text('$' + shipping.toFixed(2));
+            if (order.member) {
+                // Placed as a Premium member: show the member discount and the shipping that was waived.
+                var memberDiscount = order.memberDiscount || 0;
+                if (subtotal > 0) {
+                    $('#orderMemberPercent').text(Math.round(memberDiscount / subtotal * 100) + '% off');
+                }
+                $('#orderMemberDiscount').text('-' + formatMoney(memberDiscount));
+                $('#orderMemberRow').show();
+                if (order.shippingWaived > 0) {
+                    $('#orderShipping').empty()
+                        .append($('<del class="text-muted"></del>').text(formatMoney(order.shippingWaived)))
+                        .append(' Free');
+                }
+                $('#orderPremiumSavings').empty().append('<i class="fa fa-star"></i> ')
+                    .append(document.createTextNode('You saved ' + formatMoney(memberSavingsOf(order)) + ' on this order with Premium.'))
+                    .show();
+            }
+            if (order.couponCode) {
+                $('#orderDiscountCode').text(describeCoupon(order));
+                $('#orderDiscount').text('-$' + discount.toFixed(2));
+                $('#orderDiscountRow').show();
+            }
+            // The amount actually charged, as recorded when the order was placed.
+            $('#orderTotal').text('$' + order.total.toFixed(2));
             $('#orderNumber').text(id);
-            $('#orderDate').text(data.date.split(".")[0].replace("T", " "));
+            $('#orderDate').text(order.date.split(".")[0].replace("T", " "));
             $('#orderStatus').text("shipped");
-            $.each(data.items, function (index, item) {
-                $.getJSON('/catalogue/' + item.itemId, function (data) {
-                    console.log(JSON.stringify(data));
+            // Each item's share of the member discount (shares add up exactly to the order's member discount).
+            var lineCents = $.map(order.items, function (item) { return item.quantity * Math.round(item.unitPrice * 100); });
+            var memberShares = order.member ? allocateDiscount(lineCents, Math.round((order.memberDiscount || 0) * 100))
+                : $.map(lineCents, function () { return 0; });
+            $.each(order.items, function (index, item) {
+                $.getJSON('/catalogue/' + item.itemId, function (product) {
+                    // Show the price paid, not today's catalogue price.
                     $('#tableOrder').append(' <tr>\
                                                 <td>\
                                                     <a href="#">\
-                                                        <img src="' + data.imageUrl[0] + '" alt="' + data.namex + '">\
+                                                        <img src="' + product.imageUrl[0] + '" alt="' + product.name + '">\
                                                     </a>\
                                                 </td>\
                                                 <td>\
-                                                    <a href="#">' + data.name + '</a>\
+                                                    <a href="#">' + product.name + '</a>\
                                                 </td>\
                                                 <td>' + item.quantity + '</td>\
-                                                <td>$' + data.price.toFixed(2) + '</td>\
-                                                <td>$0.00</td>\
-                                                <td>$' + (item.quantity * data.price).toFixed(2) + '</td>\
+                                                <td>$' + item.unitPrice.toFixed(2) + '</td>\
+                                                <td>' + (memberShares[index] ? '-' + formatMoney(memberShares[index] / 100) : '$0.00') + '</td>\
+                                                <td>' + formatMoney((lineCents[index] - memberShares[index]) / 100) + '</td>\
                                             </tr>');
-                    cartTotal = cartTotal + item.quantity * data.price;
-                    console.log("Cur total: " + cartTotal);
-                    numItemsInCart = numItemsInCart + item.quantity;
-                }).always(function () {
-                    console.log("Final counts: $" + cartTotal + ", with " + numItemsInCart + " items.");
-                    $('#orderSubtotal').text('$' + cartTotal.toFixed(2));
-                    $('#orderShipping').text('$' + shipping.toFixed(2));
-                    $('#orderTotal').text('$' + (cartTotal + shipping).toFixed(2));
                 });
-            })
-            $('#addressInvoice').replaceWith('\
-                <p>' + data.customer.firstName + ' ' + data.customer.lastName + '\
-                    <br>' + data.address.number + ' ' + data.address.street + '\
-                    <br>' + data.address.city + '\
-                    <br>' + data.address.country + '\
-                    <br>' + data.address.postcode + '\
-                </p>');
-            $('#addressShipping').replaceWith('\
-                <p>' + data.customer.firstName + ' ' + data.customer.lastName + '\
-                    <br>' + data.address.number + ' ' + data.address.street + '\
-                    <br>' + data.address.city + '\
-                    <br>' + data.address.country + '\
-                    <br>' + data.address.postcode + '\
-                </p>');
+            });
+            // Customer and address fields are user-entered: insert them as text, never as HTML.
+            var addressBlock = function () {
+                var p = $('<p></p>');
+                [data.customer.firstName + ' ' + data.customer.lastName,
+                 data.address.number + ' ' + data.address.street,
+                 data.address.city, data.address.country, data.address.postcode].forEach(function (line, i) {
+                    if (i > 0) p.append('<br>');
+                    p.append(document.createTextNode(line));
+                });
+                return p;
+            };
+            $('#addressInvoice').replaceWith(addressBlock());
+            $('#addressShipping').replaceWith(addressBlock());
         });
     });
 </script>

@@ -114,9 +114,9 @@
       next(new Error("Must pass id of item to update"), 400);
       return;
     }
-    if (req.body.quantity == null) {
-      next(new Error("Must pass quantity to update"), 400);
-      return;
+    var quantity = Number(req.body.quantity);
+    if (req.body.quantity == null || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
+      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Quantity must be a whole number from 1 to 1000."}));
     }
     var custId = helpers.getCustomerId(req, app.get("env"));
 
@@ -132,7 +132,7 @@
             uri: endpoints.cartsUrl + "/" + custId + "/items",
             method: 'PATCH',
             json: true,
-            body: {itemId: item.id, quantity: parseInt(req.body.quantity), unitPrice: item.price}
+            body: {itemId: item.id, quantity: quantity, unitPrice: item.price}
           };
           console.log("PATCH to carts: " + options.uri + " body: " + JSON.stringify(options.body));
           request(options, function (error, response, body) {
