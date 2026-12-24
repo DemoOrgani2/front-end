@@ -407,10 +407,15 @@ _________________________________________________________ -->
         var saving = (cents(without.total) - cents(withPremium.total)) / 100;
         var what = m.discountPercent + '% off your items and free shipping';
         if (m.member) {
-            box.append($('<div class="alert alert-warning"></div>')
+            var memberBox = $('<div class="alert alert-warning"></div>')
                 .append('<i class="fa fa-star"></i> ')
                 .append($('<strong></strong>').text('Premium member: you save ' + formatMoney(saving) + ' on this order'))
-                .append(document.createTextNode(' (' + what + ').')));
+                .append(document.createTextNode(' (' + what + ').'));
+            if (m.renewalDue) {
+                memberBox.append($('<div class="premium-renewal"></div>').text('Your Premium year has ended: placing this '
+                    + 'order renews it and charges ' + formatMoney(m.fee) + ' to your saved card.'));
+            }
+            box.append(memberBox);
             return;
         }
         var offer = $('<div class="alert alert-info"></div>')
@@ -615,6 +620,13 @@ _________________________________________________________ -->
                                       orderPlaced = true;
                                       // Allow another attempt if the order was rejected (e.g. coupon no longer valid).
                                       orderPlaced = order();
+                                      if (!orderPlaced) {
+                                          // Membership may have changed (e.g. a renewal that did not go through): re-price.
+                                          getMembership(true).done(function (m) {
+                                              checkout.membership = m;
+                                              renderSummary();
+                                          });
+                                      }
                                       if (!orderPlaced && getAppliedCoupon()) {
                                           applyCoupon(getAppliedCoupon(), true);
                                       }

@@ -47,7 +47,10 @@
   function view(result) {
     var v = plan(result);
     v.loggedIn = true;
-    v.member = result.member;
+    // A membership that has run out but renews with the next order is shown (and priced) as a membership.
+    v.member = result.member || result.renewalDue === true;
+    v.renewalDue = result.renewalDue === true;
+    v.paymentUnconfirmed = !!result.paymentUncertainAt;
     v.since = result.since;
     v.expiresAt = result.expiresAt;
     v.autoRenew = result.autoRenew === true;
@@ -74,7 +77,8 @@
   function forward(res, next) {
     return function (error, status, result) {
       if (error) {
-        return next(error);
+        console.log("Membership call failed: " + error.message);
+        return reply(res, 502, {message: "Could not reach membership right now. Please try again."});
       }
       if (status === 200 && result && typeof result.member === "boolean") {
         return reply(res, 200, view(result));
@@ -124,7 +128,8 @@
     }
     customerLinks(custId, function (error, links) {
       if (error) {
-        return next(error);
+        console.log("Could not look up payment details for " + custId + ": " + error.message);
+        return reply(res, 502, {message: "Could not reach membership right now. Please try again."});
       }
       call("PUT", encodeURIComponent(custId), links, forward(res, next));
     });

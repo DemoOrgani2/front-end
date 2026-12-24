@@ -218,7 +218,18 @@ _________________________________________________________ -->
         if (m.member) {
             status.append('<span class="label label-warning"><i class="fa fa-star"></i> Premium member</span> ')
                 .append(document.createTextNode(m.since ? 'since ' + date(m.since) + '. ' : ''));
-            if (m.complimentary) {
+            if (m.paymentUnconfirmed) {
+                status.append(document.createTextNode('Until ' + date(m.expiresAt) + '. We could not confirm your last '
+                    + 'payment and are checking it: you will not be charged again until then.'));
+            } else if (m.renewalDue) {
+                status.append(document.createTextNode('Your year ended on ' + date(m.expiresAt) + '. It renews when you '
+                    + 'place your next order (' + formatMoney(m.fee) + '), unless you cancel.'));
+                actions.append(actionButton('membership-cancel', 'default', 'Cancel membership',
+                    'Cancel Premium? Your next order will be at regular prices and you will not be charged for Premium.',
+                    cancelPremium, function () {
+                        membershipMessage('info', 'Your membership is cancelled and will not renew.');
+                    }));
+            } else if (m.complimentary) {
                 status.append(document.createTextNode('Complimentary membership until ' + date(m.expiresAt) + '.'));
             } else if (m.autoRenew) {
                 status.append(document.createTextNode(describeMembershipEnd(m)));

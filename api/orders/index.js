@@ -6,6 +6,7 @@
     , request   = require("request")
     , endpoints = require("../endpoints")
     , helpers   = require("../../helpers")
+    , tooManyCouponAttempts = require("../coupon-limit")
     , app       = express()
 
   app.get("/orders", function (req, res, next) {
@@ -82,10 +83,20 @@
       return
     }
 
+    // Placing an order charges a card (and may renew Premium), so it must come from the shop's own scripts:
+    // a cross-site form cannot set the X-Requested-With header that jQuery sends.
+    if (req.get("X-Requested-With") !== "XMLHttpRequest") {
+      return helpers.respondStatusBody(res, 403, JSON.stringify({message: "Request not allowed."}));
+    }
+
     var custId = req.session.customerId;
     var coupon = (req.body && typeof req.body.coupon === "string") ? req.body.coupon.trim() : "";
     if (coupon.length > 32) {
       return helpers.respondStatusBody(res, 406, JSON.stringify({message: "Coupon code is too long."}));
+    }
+    // Orders with a coupon count towards the same limit as coupon previews.
+    if (coupon && tooManyCouponAttempts(req, custId)) {
+      return helpers.respondStatusBody(res, 429, JSON.stringify({message: "Too many coupon attempts. Please wait a few minutes."}));
     }
 
     async.waterfall([
@@ -185,23 +196,6 @@
 
   // Preview a coupon against the current cart. The subtotal is computed here from the carts service
   // (the same source the orders service prices from), never taken from the browser.
-  // Simple per-customer limit on coupon checks, to slow down guessing codes.
-  var COUPON_CHECKS_PER_WINDOW = 10, COUPON_WINDOW_MS = 5 * 60 * 1000;
-  var couponChecks = {};
-  function tooManyCouponChecks(custId) {
-    var now = Date.now();
-    var entry = couponChecks[custId];
-    if (!entry || now - entry.start > COUPON_WINDOW_MS) {
-      entry = couponChecks[custId] = {start: now, count: 0};
-    }
-    entry.count++;
-    if (Object.keys(couponChecks).length > 10000) { // keep memory bounded
-      Object.keys(couponChecks).forEach(function (k) {
-        if (now - couponChecks[k].start > COUPON_WINDOW_MS) delete couponChecks[k];
-      });
-    }
-    return entry.count > COUPON_CHECKS_PER_WINDOW;
-  }
   function couponReply(res, status, body) {
     res.setHeader("Content-Type", "application/json");
     helpers.respondStatusBody(res, status, JSON.stringify(body));
@@ -212,7 +206,7 @@
     if (!req.cookies.logged_in || !custId) {
       return couponReply(res, 401, {valid: false, discount: 0, message: "Log in to use a coupon."});
     }
-    if (tooManyCouponChecks(custId)) {
+    if (tooManyCouponAttempts(req, custId)) {
       return couponReply(res, 429, {valid: false, discount: 0, message: "Too many coupon attempts. Please wait a few minutes."});
     }
     var code = (req.params.code || "").trim();
