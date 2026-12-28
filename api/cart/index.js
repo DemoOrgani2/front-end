@@ -6,6 +6,7 @@
     , request   = require("request")
     , helpers   = require("../../helpers")
     , endpoints = require("../endpoints")
+    , addToCart = require("./add")
     , app       = express()
 
   // Most of one sock per basket line; orders enforces the same limit (ORDER_MAX_QUANTITY_PER_ITEM there).
@@ -75,59 +76,11 @@
 
     var custId = helpers.getCustomerId(req, app.get("env"));
 
-    async.waterfall([
-        function (callback) {
-          request(endpoints.catalogueUrl + "/catalogue/" + req.body.id.toString(), function (error, response, body) {
-            console.log(body);
-            callback(error, JSON.parse(body));
-          });
-        },
-        function (item, callback) {
-          // How many are already in the basket: adding one must stay within stock and the per-item limit.
-          request(endpoints.cartsUrl + "/" + custId + "/items", function (error, response, body) {
-            var inCart = 0;
-            try {
-              (JSON.parse(body) || []).forEach(function (line) {
-                if (line && line.itemId === item.id) inCart += Number(line.quantity) || 0;
-              });
-            } catch (e) {}
-            callback(null, item, inCart);
-          });
-        },
-        function (item, inCart, callback) {
-          // (Orders checks stock again, atomically, when the order is placed.)
-          if (!(item.count > 0)) {
-            var outOfStock = new Error((item.name || "This item") + " is out of stock.");
-            outOfStock.status = 409;
-            return callback(outOfStock);
-          }
-          if (inCart + 1 > item.count || inCart + 1 > MAX_PER_ITEM) {
-            var limit = Math.min(item.count, MAX_PER_ITEM);
-            var tooMany = new Error("You already have " + inCart + " of " + (item.name || "this item")
-                + " in your basket; " + (limit === MAX_PER_ITEM ? "the most per order is " : "only ") + limit
-                + (limit === MAX_PER_ITEM ? "." : (limit === 1 ? " is" : " are") + " in stock."));
-            tooMany.status = 409;
-            return callback(tooMany);
-          }
-          var options = {
-            uri: endpoints.cartsUrl + "/" + custId + "/items",
-            method: 'POST',
-            json: true,
-            body: {itemId: item.id, unitPrice: item.price}
-          };
-          console.log("POST to carts: " + options.uri + " body: " + JSON.stringify(options.body));
-          request(options, function (error, response, body) {
-            if (error) {
-              callback(error)
-                return;
-            }
-            callback(null, response.statusCode);
-          });
-        }
-    ], function (err, statusCode) {
-      if (err && err.status === 409) {
+    // The shop's rules for adding to the basket (also used by "move to cart" on the wishlist).
+    addToCart(custId, req.body.id, function (err, statusCode) {
+      if (err && (err.status === 409 || err.status === 404)) {
         res.setHeader("Content-Type", "application/json");
-        return helpers.respondStatusBody(res, 409, JSON.stringify({message: err.message}));
+        return helpers.respondStatusBody(res, err.status, JSON.stringify({message: err.message}));
       }
       if (err) {
         return next(err);

@@ -211,6 +211,7 @@ _________________________________________________________ -->
                             <div class="text">\
                                 <h3><a href="detail.html?id=' + element.id + '">' + element.name + '</a></h3>\
                                 <p class="price" data-price="' + Number(element.price) + '">' + catalogueMoney(element.price) + '</p>\
+                                <p class="text-center"><a href="#" class="btn btn-default btn-sm wishlist-heart" title="Save to wishlist" aria-label="Save to wishlist" onclick="return saveToWishlist(\'' + element.id + '\', this)"><i class="fa fa-heart-o"></i></a></p>\
                             </div>\
                         </div>\
                     </div>'

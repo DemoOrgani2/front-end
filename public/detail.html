@@ -98,8 +98,8 @@
                                 <a id="buttonCart" class="btn btn-primary"><i
                                         class="fa fa-shopping-cart"></i> Add to
                                     cart</a>
-                                <a href="basket.html" class="btn btn-default"><i
-                                        class="fa fa-heart"></i> Add to wishlist</a>
+                                <a id="buttonWishlist" class="btn btn-default"><i
+                                        class="fa fa-heart-o"></i> Save to wishlist</a>
                             </p>
 
 
@@ -210,6 +210,7 @@ _________________________________________________________ -->
             showMemberPrices();
             $("#imageMain").attr("src", data.imageUrl[0]);
             $("#stock").empty().append(stockLabel(data.count));
+            showWishlistButton(data.id);
             if (data.count > 0) {
                 $("#buttonCart").attr("onClick", "addToCart(\'" + data.id + "\')");
             } else {
@@ -255,7 +256,7 @@ _________________________________________________________ -->
                                         <p class="price" data-price="' + Number(element.price) + '">' + catalogueMoney(element.price) + '</p>\
                                         <p class="buttons">\
                                             <a href="detail.html?id=' + element.id + '" class="btn btn-default">View detail</a>\
-                                            ' + (element.count > 0 ? '<a href="#" onclick="addToCart(\'' + element.id + '\')" class="btn btn-primary"><i class="fa fa-shopping-cart"></i>Add to cart</a>' : '<a class="btn btn-primary disabled" aria-disabled="true"><i class="fa fa-ban"></i>Out of stock</a>') + '\
+                                            ' + (element.count > 0 ? '<a href="#" onclick="addToCart(\'' + element.id + '\')" class="btn btn-primary"><i class="fa fa-shopping-cart"></i>Add to cart</a>' : '<a class="btn btn-primary disabled" aria-disabled="true"><i class="fa fa-ban"></i>Out of stock</a>') + ' <a href="#" class="btn btn-default wishlist-heart" title="Save to wishlist" aria-label="Save to wishlist" onclick="return saveToWishlist(\'' + element.id + '\', this)"><i class="fa fa-heart-o"></i></a>\
                                         </p>\
                                     </div>\
                                 </div>\

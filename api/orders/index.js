@@ -24,7 +24,9 @@
     var custId = req.session.customerId;
     async.waterfall([
         function (callback) {
-          request(endpoints.ordersUrl + "/orders/search/customerId?sort=date&custId=" + custId, function (error, response, body) {
+          // Orders only lets the shop (internal token) or administrators read orders.
+          request({uri: endpoints.ordersUrl + "/orders/search/customerId?sort=date&custId=" + encodeURIComponent(custId),
+              headers: {"X-Internal-Token": process.env.INTERNAL_API_TOKEN || ""}}, function (error, response, body) {
             if (error) {
               return callback(error);
             }
@@ -57,7 +59,8 @@
     if (!req.cookies.logged_in || !custId) {
       return helpers.respondStatusBody(res, 401, JSON.stringify({message: "Log in to see your orders."}));
     }
-    request(endpoints.ordersUrl + "/orders/" + id, function (error, response, body) {
+    request({uri: endpoints.ordersUrl + "/orders/" + id, headers: {"X-Internal-Token": process.env.INTERNAL_API_TOKEN || ""}},
+        function (error, response, body) {
       if (error) {
         return next(error);
       }

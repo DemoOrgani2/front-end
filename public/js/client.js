@@ -412,6 +412,112 @@ function addToCart(id) {
     });
 }
 
+// ---- Wishlist (registered customers) ----
+function addToWishlist(id) {
+    return $.ajax({url: "/wishlist", type: "POST", dataType: "json", contentType: "application/json; charset=utf-8",
+        data: JSON.stringify({id: id})});
+}
+
+function removeFromWishlist(id) {
+    return $.ajax({url: "/wishlist/" + encodeURIComponent(id), type: "DELETE", dataType: "json"});
+}
+
+function moveWishlistToCart(id, quantity) {
+    return $.ajax({url: "/wishlist/" + encodeURIComponent(id) + "/cart", type: "POST", dataType: "json",
+        data: JSON.stringify({quantity: quantity || 1}), contentType: "application/json; charset=utf-8"});
+}
+
+// "Save for later" in the basket: onto the wishlist, then out of the basket.
+function saveForLater(id) {
+    return $.ajax({url: "/wishlist/from-cart/" + encodeURIComponent(id), type: "POST", dataType: "json", data: "{}",
+        contentType: "application/json; charset=utf-8"});
+}
+
+// A product saved by a visitor is kept here until they log in, then saved (see savePendingWishlist).
+var PENDING_WISHLIST = "pendingWishlist";
+
+// The heart buttons on product cards and pages. Visitors are asked to log in, and the product is saved once they have.
+function saveToWishlist(id, button) {
+    if (!$.cookie('logged_in')) {
+        try { window.sessionStorage.setItem(PENDING_WISHLIST, id); } catch (e) {}
+        $('#login-modal').modal('show');
+        return false;
+    }
+    addToWishlist(id).done(function (r) {
+        if (button) {
+            $(button).addClass('on-wishlist').attr('title', 'On your wishlist').find('i').removeClass('fa-heart-o').addClass('fa-heart');
+        }
+        renderWishlistLink();
+    }).fail(function (jqXHR) {
+        alert((jqXHR.responseJSON && jqXHR.responseJSON.message) || 'Could not save it to your wishlist.');
+    });
+    return false;
+}
+
+// After logging in: save the product the visitor wanted to save. Returns a promise of the product id (or nothing).
+function savePendingWishlist() {
+    var id = null;
+    try { id = window.sessionStorage.getItem(PENDING_WISHLIST); } catch (e) {}
+    var done = $.Deferred();
+    if (!id || !$.cookie('logged_in')) {
+        return done.resolve(null).promise();
+    }
+    try { window.sessionStorage.removeItem(PENDING_WISHLIST); } catch (e) {}
+    addToWishlist(id).done(function (r) {
+        setFlash(r.message || 'Saved to your wishlist.');
+        showFlash('#user-message');
+        renderWishlistLink();
+        done.resolve(id);
+    }).fail(function () { done.resolve(null); });
+    return done.promise();
+}
+
+// The top bar's "Wishlist (N)" link, for logged-in customers.
+function renderWishlistLink() {
+    var li = $('#wishlist-link');
+    if (!li.length || !$.cookie('logged_in')) {
+        return;
+    }
+    $.ajax({url: "/wishlist", dataType: "json", cache: false}).done(function (items) {
+        li.empty().append($('<a href="customer-wishlist.html"></a>').append('<i class="fa fa-heart"></i> ')
+            .append(document.createTextNode('Wishlist' + (items.length ? ' (' + items.length + ')' : '')))).show();
+    });
+}
+
+// The product page's wishlist button: "Save to wishlist", or "On your wishlist" once saved. Visitors who are not
+// logged in are asked to log in (the wishlist is for registered customers).
+function showWishlistButton(id) {
+    var button = $('#buttonWishlist');
+    var saved = function () {
+        button.empty().append('<i class="fa fa-heart"></i> On your wishlist').addClass('on-wishlist')
+            .attr('href', 'customer-wishlist.html').off('click');
+    };
+    button.off('click').on('click', function (e) {
+        e.preventDefault();
+        if (!$.cookie('logged_in')) {
+            try { window.sessionStorage.setItem(PENDING_WISHLIST, id); } catch (err) {}
+            $('#login-modal').modal('show');
+            return;
+        }
+        addToWishlist(id).done(function () {
+            saved();
+            renderWishlistLink();
+        }).fail(function (jqXHR) {
+            alert((jqXHR.responseJSON && jqXHR.responseJSON.message) || 'Could not save it to your wishlist.');
+        });
+    });
+    if ($.cookie('logged_in')) {
+        // A save the shopper started before logging in is finished first.
+        savePendingWishlist().always(function () {
+            $.ajax({url: "/wishlist", dataType: "json", cache: false}).done(function (items) {
+                if ($.grep(items, function (w) { return w.itemId === id; }).length) {
+                    saved();
+                }
+            });
+        });
+    }
+}
+
 // Stock shown to shoppers: "Out of stock", "Only N left" (a few left) or "In stock".
 var LOW_STOCK = 5;
 

@@ -669,6 +669,7 @@ _________________________________________________________ -->
                                                 <td class="line-discount">' + formatMoney(0) + '</td>\
                                                 <td class="line-total">' + formatMoney(lineCents / 100) + '</td>\
                                                 <td>\
+                                                    <a href="#" class="save-for-later" title="Save for later" aria-label="Save for later" onclick="saveForLater(\'' + data.id + '\').done(function () { setFlash(\'Saved to your wishlist.\'); location.reload(); }).fail(function (x) { alert((x.responseJSON && x.responseJSON.message) || \'Could not save it for later.\'); }); return false;"><i class="fa fa-heart-o"></i></a>\
                                                     <a href="#" onclick="deleteFromCart(\'' + data.id + '\')"><i class="fa fa-trash-o"></i></a>\
                                                 </td>\
                                             </tr>');
