@@ -99,7 +99,8 @@ function order() {
         contentType: "application/json; charset=utf-8",
         // The total the basket showed (in the shopper's currency): orders refuses the order if it would charge more or less.
         data: JSON.stringify($.extend(coupon ? {"coupon": coupon} : {},
-            window.shownOrderTotal != null ? {"expectedTotal": window.shownOrderTotal.toFixed(2)} : {})),
+            window.shownOrderTotal != null ? {"expectedTotal": window.shownOrderTotal.toFixed(2)} : {},
+            window.shownPoints > 0 ? {"points": window.shownPoints} : {})),
         success: function (data, textStatus, jqXHR) {
             if (jqXHR.status == 201) {
                 console.log("Order placed.");
@@ -191,8 +192,11 @@ function shopCurrency() {
 // it follows them to other devices). Returns a promise.
 function setShopCurrency(code) {
     return $.ajax({url: "/currency", type: "POST", dataType: "json", contentType: "application/json; charset=utf-8",
-        data: JSON.stringify({currency: code})}).fail(function () {
-        document.cookie = "currency=" + encodeURIComponent(code) + "; path=/; max-age=31536000; SameSite=Lax";
+        data: JSON.stringify({currency: code})}).fail(function (jqXHR) {
+        // Only if the shop could not be reached: a currency it refused is not remembered.
+        if (jqXHR.status === 0) {
+            document.cookie = "currency=" + encodeURIComponent(code) + "; path=/; max-age=31536000; SameSite=Lax";
+        }
     });
 }
 

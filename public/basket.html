@@ -247,6 +247,10 @@
                                 <td>Discount <span id="orderDiscountCode" class="label label-success"></span></td>
                                 <th id="orderDiscount"></th>
                             </tr>
+                            <tr id="orderPointsRow" style="display: none;">
+                                <td>Loyalty points <span id="orderPointsUsed" class="label label-info"></span></td>
+                                <th id="orderPointsDiscount"></th>
+                            </tr>
                             <tr>
                                 <td>Shipping and handling</td>
                                 <th id="orderShipping"></th>
@@ -263,6 +267,7 @@
                         </table>
                     </div>
                     <div id="premium-summary" aria-live="polite"></div>
+                    <div id="loyalty-summary" aria-live="polite"></div>
 
                 </div>
 
@@ -374,7 +379,8 @@ _________________________________________________________ -->
     // here is a preview; orders re-checks the coupon when the order is placed, and refuses the order if its total
     // differs from the one shown here (window.shownOrderTotal), so nothing else is ever charged.
     // Premium members: 10% off the items first, then the coupon on what is left, and free shipping.
-    var checkout = {subtotal: 0, discount: 0, coupon: "", couponType: "", couponValue: 0, membership: null};
+    var checkout = {subtotal: 0, discount: 0, coupon: "", couponType: "", couponValue: 0, membership: null,
+        loyalty: null, usePoints: false};
 
     function cents(n) {
         return Math.round((Number(n) || 0) * 100);
@@ -398,8 +404,17 @@ _________________________________________________________ -->
         var current = !!(checkout.membership && checkout.membership.member) === member;
         var discount = current ? checkout.discount : couponDiscountOn(base);
         var shipping = member ? 0 : toShopCurrency(Number(m.standardShipping));
-        var total = Math.max(cents(base) - cents(discount), 0) + cents(shipping);
-        return {memberDiscount: memberDiscount, discount: discount, shipping: shipping, total: total / 100};
+        // Loyalty points (when the shopper chose to use them): as many as fit what is left of the items, never
+        // shipping. Each point is worth 1 US cent, converted like prices: the same rules as orders.
+        var rate = shopRate(shopCurrency());
+        var itemsLeft = Math.max(cents(base) - cents(discount), 0);
+        var l = checkout.loyalty || {};
+        var points = checkout.usePoints && checkout.loyalty ? Currency.maxPoints(itemsLeft, rate, l.balance, l.pointValueCents) : 0;
+        var pointsCents = Currency.pointsValueCents(points, rate, l.pointValueCents);
+        var total = itemsLeft - pointsCents + cents(shipping);
+        return {memberDiscount: memberDiscount, discount: discount, shipping: shipping, total: total / 100,
+            points: points, pointsDiscount: pointsCents / 100,
+            earns: Currency.pointsEarned(itemsLeft - pointsCents, rate, l.pointsPerUsd)};
     }
 
     function renderPremiumSummary() {
@@ -488,9 +503,44 @@ _________________________________________________________ -->
         } else {
             $('#orderDiscountRow').hide();
         }
+        if (price.points > 0) {
+            $('#orderPointsUsed').text(price.points + ' points');
+            $('#orderPointsDiscount').text('-' + formatMoney(price.pointsDiscount));
+            $('#orderPointsRow').show();
+        } else {
+            $('#orderPointsRow').hide();
+        }
+        renderLoyaltySummary(price);
         $('#orderGrandTotal').text(formatMoney(price.total));
+        // Sent with the order: the exact points the shopper saw being used.
+        window.shownPoints = price.points;
         // Sent with the order: orders charges exactly this, or refuses the order.
         window.shownOrderTotal = checkout.subtotal > 0 ? price.total : null;
+    }
+
+    // Loyalty: the shopper's points, an option to use them, and what this order earns.
+    function renderLoyaltySummary(price) {
+        var box = $('#loyalty-summary').empty();
+        var l = checkout.loyalty;
+        if (!l || checkout.subtotal <= 0) {
+            return;
+        }
+        var panel = $('<div class="alert alert-success loyalty"></div>').append('<i class="fa fa-gift"></i> ');
+        if (l.balance > 0) {
+            var label = $('<label style="font-weight: normal;"></label>');
+            var box2 = $('<input type="checkbox" id="use-points"> ').prop('checked', checkout.usePoints).change(function () {
+                checkout.usePoints = $(this).is(':checked');
+                renderSummary();
+            });
+            label.append(box2).append(document.createTextNode(checkout.usePoints && price.points > 0
+                ? ' Using ' + price.points + ' of your ' + l.balance + ' points (-' + formatMoney(price.pointsDiscount) + ')'
+                : ' Use my ' + l.balance + ' loyalty points (worth ' + formatMoney(Currency.pointsValueCents(l.balance, shopRate(shopCurrency()), l.pointValueCents) / 100) + ')'));
+            panel.append(label).append('<br>');
+        }
+        panel.append($('<span class="loyalty-earn"></span>').text(price.earns > 0
+            ? 'You will earn ' + price.earns + ' points when this order ships.'
+            : 'This order earns no points (' + (l.pointsPerUsd || 1) + ' per US dollar spent on items).'));
+        box.append(panel);
     }
 
     function couponMessage(kind, text, removable) {
@@ -577,6 +627,12 @@ _________________________________________________________ -->
             checkout.membership = m;
             renderSummary();
         });
+        if ($.cookie && $.cookie('logged_in')) {
+            $.getJSON('/loyalty').done(function (l) {
+                checkout.loyalty = l;
+                renderSummary();
+            });
+        }
 
         // Messages carried over a reload (e.g. a quantity that is not in stock).
         showFlash('#user-message');

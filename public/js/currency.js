@@ -49,7 +49,41 @@
         return (SYMBOLS[code] || code + " ") + n.toFixed(2);
     }
 
+    // ---- Loyalty points (the same rules as orders' LoyaltyRules) ----
+    // With perUsd points per US dollar and each point worth centsPerPoint US cents (both from orders, default 1).
+    // N points are worth convertCents(N x centsPerPoint, rate) cents of the currency.
+    function pointsValueCents(points, rate, centsPerPoint) {
+        return convertCents(points * (centsPerPoint || 1), rate);
+    }
+
+    // Points earned for paying itemsCents (in the currency) for items: floor(amount / rate x perUsd).
+    function pointsEarned(itemsCents, rate, perUsd) {
+        if (!(itemsCents > 0)) {
+            return 0;
+        }
+        var r = parseRate(rate);
+        var n = itemsCents * (perUsd || 1) * 10000, d = r.whole * 1000000 + r.micros; // floor(n / d)
+        var k = Math.floor(n / d);
+        while (k * d > n) { k--; }
+        while ((k + 1) * d <= n) { k++; }
+        return k;
+    }
+
+    // The most points, up to balance, whose value does not exceed capCents (what is left to pay for the items).
+    function maxPoints(capCents, rate, balance, centsPerPoint) {
+        if (!(balance > 0) || !(capCents > 0)) {
+            return 0;
+        }
+        var c = centsPerPoint || 1;
+        var r = parseRate(rate);
+        var p = Math.min(balance, Math.floor(capCents * 1000000 / ((r.whole * 1000000 + r.micros) * c)));
+        while (p > 0 && pointsValueCents(p, rate, c) > capCents) { p--; }
+        while (p < balance && pointsValueCents(p + 1, rate, c) <= capCents) { p++; }
+        return p;
+    }
+
     return {
+        pointsValueCents: pointsValueCents, pointsEarned: pointsEarned, maxPoints: maxPoints,
         convertCents: convertCents, convert: convert, toCents: toCents, format: format,
         symbol: function (code) { return SYMBOLS[code] || code; },
         name: function (code) { return NAMES[code] || code; }

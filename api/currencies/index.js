@@ -10,11 +10,12 @@
     , endpoints = require("../endpoints")
     , app = express();
 
-  var TTL_MS = 60 * 1000;
+  var TTL_MS = 60 * 1000;          // rates are refreshed this often...
+  var RETRY_MS = 30 * 1000;        // ...and, after a failed refresh, not tried again before this
   var INTERNAL_TOKEN = process.env.INTERNAL_API_TOKEN || "";
   var COOKIE = {path: "/", maxAge: 365 * 24 * 3600 * 1000, sameSite: "lax"};
   var FALLBACK = {base: "USD", currencies: [{code: "USD", rate: "1"}]};
-  var cached = null, cachedAt = 0;
+  var cached = null, cachedAt = 0, failedAt = 0, inFlight = null;
 
   function valid(body) {
     return body && body.base === "USD" && Array.isArray(body.currencies) && body.currencies.every(function (c) {
@@ -22,19 +23,49 @@
     });
   }
 
-  function get(callback) {
-    if (cached && Date.now() - cachedAt < TTL_MS) {
-      return callback(cached);
+  // One request to orders at a time; everyone waiting for it gets its result.
+  function refresh(done) {
+    if (inFlight) {
+      return inFlight.push(done);
     }
+    inFlight = [done];
     request({uri: endpoints.ordersUrl + "/currencies", json: true, timeout: 2000}, function (error, response, body) {
       if (!error && response.statusCode === 200 && valid(body)) {
         cached = {base: body.base, currencies: body.currencies.map(function (c) { return {code: c.code, rate: c.rate}; })};
         cachedAt = Date.now();
+        failedAt = 0;
       } else {
+        failedAt = Date.now();
         console.log("Currencies not loaded from orders: " + (error ? error.message : "status " + (response && response.statusCode)));
       }
-      callback(cached || FALLBACK);
+      var waiting = inFlight;
+      inFlight = null;
+      waiting.forEach(function (cb) { cb(cached || FALLBACK); });
     });
+  }
+
+  // The rates: from the cache at once when there are any (refreshed in the background once stale), so pages never
+  // wait on orders. Only the very first load waits; if orders is down then, US dollars only, and orders is not asked
+  // again for RETRY_MS.
+  function get(callback) {
+    var now = Date.now();
+    var stale = now - cachedAt >= TTL_MS;
+    var backingOff = failedAt && now - failedAt < RETRY_MS;
+    if (cached) {
+      if (stale && !backingOff && !inFlight) {
+        refresh(function () {});
+      }
+      return callback(cached);
+    }
+    if (backingOff) {
+      return callback(FALLBACK);
+    }
+    refresh(callback);
+  }
+
+  // Back to US dollars (the chosen currency is no longer offered).
+  function resetCookie(res) {
+    res.cookie("currency", "USD", COOKIE);
   }
 
   // The rate for code, or null if it is not offered.
@@ -59,6 +90,11 @@
 
   app.get("/currencies.js", function (req, res) {
     get(function (config) {
+      // Every page loads this first: a cookie naming a withdrawn currency goes back to US dollars here, so the
+      // pages, the basket and checkout all agree.
+      if (chosen(req, config) === null) {
+        resetCookie(res);
+      }
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache");
       res.end("window.SHOP_CURRENCIES = " + JSON.stringify(config).replace(/</g, "\\u003c") + ";\n");
@@ -119,6 +155,9 @@
   module.exports = app;
   module.exports.savedFor = savedFor;
   module.exports.cookieOptions = COOKIE;
+  module.exports.resetCookie = resetCookie;
+  // Next request refreshes the rates (orders has just said they changed).
+  module.exports.invalidate = function () { cachedAt = 0; failedAt = 0; };
   // Not "get": module.exports is the express app, whose own app.get must not be replaced.
   module.exports.load = get;
   module.exports.rateOf = rateOf;

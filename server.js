@@ -13,6 +13,7 @@ var request      = require("request")
   , orders       = require("./api/orders")
   , membership   = require("./api/membership")
   , currencies   = require("./api/currencies")
+  , loyalty      = require("./api/loyalty")
   , user         = require("./api/user")
   , metrics      = require("./api/metrics")
   , app          = express()
@@ -52,6 +53,7 @@ app.use(catalogue);
 app.use(orders);
 app.use(membership);
 app.use(currencies);
+app.use(loyalty);
 app.use(user);
 
 app.use(helpers.errorHandler);

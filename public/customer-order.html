@@ -151,6 +151,12 @@ _________________________________________________________ -->
                                 </th>
                                 <th id="orderDiscount"></th>
                             </tr>
+                            <tr id="orderPointsRow" style="display: none;">
+                                <th colspan="5" class="text-right">Loyalty points
+                                    <span id="orderPointsUsed" class="label label-info"></span>
+                                </th>
+                                <th id="orderPointsDiscount"></th>
+                            </tr>
                             <tr>
                                 <th colspan="5" class="text-right">Shipping and
                                     handling
@@ -168,6 +174,7 @@ _________________________________________________________ -->
                     <!-- /.table-responsive -->
                     <div id="orderPremiumSavings" class="alert alert-warning" style="display: none;"></div>
                     <p id="orderCurrencyNote" class="text-muted" style="display: none;"></p>
+                    <p id="orderLoyalty" class="text-success" style="display: none;"></p>
 
                     <div class="row addresses">
                         <div class="col-md-6">
@@ -272,6 +279,16 @@ _________________________________________________________ -->
             }
             // The amount actually charged, as recorded when the order was placed.
             $('#orderTotal').text(money(order.total));
+            if (order.pointsRedeemed > 0) {
+                $('#orderPointsUsed').text(order.pointsRedeemed + ' points');
+                $('#orderPointsDiscount').text('-' + money(order.pointsDiscount));
+                $('#orderPointsRow').show();
+            }
+            if (order.pointsEarned > 0) {
+                $('#orderLoyalty').text('This order earned you ' + order.pointsEarned + ' loyalty points.').show();
+            } else if (order.pointsToEarn > 0) {
+                $('#orderLoyalty').text('You will earn ' + order.pointsToEarn + ' loyalty points when this order ships.').show();
+            }
             if (order.currency && order.currency !== 'USD') {
                 $('#orderCurrencyNote').text('Prices in ' + Currency.name(order.currency) + ' (' + order.currency
                     + '), as charged. Rate used: ' + order.exchangeRate + ' ' + order.currency + ' per US dollar.').show();
@@ -290,7 +307,9 @@ _________________________________________________________ -->
                     : o.refundState === 'PENDING' ? ' A refund of ' + money(o.refundDue) + ' to your card is being processed.'
                     : ' A refund of ' + money(o.refundDue) + ' is due to you: we will be in touch to arrange it.';
                 $('#orderCancelled').text('This order was cancelled' + (o.cancelledAt ? ' on ' + when(o.cancelledAt) : '') +
-                    '.' + refund).show();
+                    '.' + refund + (order.pointsRedeemed > 0 ? ' The ' + order.pointsRedeemed + ' loyalty points you used '
+                    + 'are back in your account.' : '')).show();
+                $('#orderLoyalty').hide();
             };
             if (order.status === "CANCELLED") {
                 showCancelled(order);

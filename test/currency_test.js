@@ -20,4 +20,27 @@ assert.throws(function () { Currency.convert(1, "1e3"); });
 assert.throws(function () { Currency.convert(1, "0.1234567"); });
 
 assert.strictEqual(Currency.symbol("INR"), "\u20b9");
+
+// Loyalty: the same cases as orders' UnitLoyalty.rules.
+assert.strictEqual(Currency.pointsEarned(1999, "1"), 19);
+assert.strictEqual(Currency.pointsEarned(1839, "0.92"), 19);
+assert.strictEqual(Currency.pointsEarned(1840, "0.92"), 20);
+assert.strictEqual(Currency.pointsEarned(108467, "83.5"), 12);
+assert.strictEqual(Currency.pointsEarned(99, "1"), 0);
+assert.strictEqual(Currency.pointsValueCents(250, "1"), 250);
+assert.strictEqual(Currency.pointsValueCents(250, "0.92"), 230);
+assert.strictEqual(Currency.pointsValueCents(250, "83.5"), 20875);
+assert.strictEqual(Currency.pointsValueCents(1, "0.79"), 1);
+assert.strictEqual(Currency.maxPoints(1000, "1", 250), 250);
+assert.strictEqual(Currency.maxPoints(1000, "1", 5000), 1000);
+assert.strictEqual(Currency.pointsValueCents(1087, "0.92"), 1000);
+assert.strictEqual(Currency.pointsValueCents(1088, "0.92"), 1001);
+assert.strictEqual(Currency.maxPoints(1000, "0.92", 5000), 1087);
+assert.strictEqual(Currency.maxPoints(1000, "0.92", 1086), 1086);
+assert.strictEqual(Currency.maxPoints(0, "1", 100), 0);
+// Configured rules (same cases as UnitLoyalty.rulesCanBeConfiguredAndOrdersKeepTheirs): 2 per dollar, 5 cents each.
+assert.strictEqual(Currency.pointsEarned(2200, "1", 2), 44);
+assert.strictEqual(Currency.pointsValueCents(100, "1", 5), 500);
+assert.strictEqual(Currency.pointsValueCents(100, "0.92", 5), 460);
+assert.strictEqual(Currency.maxPoints(1000, "1", 5000, 5), 200);
 console.log("currency_test: " + CASES.length + " cases ok");

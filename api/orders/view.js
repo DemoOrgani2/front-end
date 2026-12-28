@@ -6,7 +6,8 @@
   // browser. Add a field here only if a page needs it.
   var FIELDS = ["id", "customerId", "date", "status", "total", "subtotal", "shipping", "discount", "couponCode", "couponType",
     "couponValue", "member", "memberDiscount", "shippingWaived", "cancellableUntil", "cancelledAt", "refundDue",
-    "refundedAt", "refundState", "shipAfter", "shipmentRequestedAt", "currency", "exchangeRate"];
+    "refundedAt", "refundState", "shipAfter", "shipmentRequestedAt", "currency", "exchangeRate",
+    "pointsRedeemed", "pointsDiscount", "pointsEarned", "pointsToEarn"];
 
   module.exports = function customerOrderView(order) {
     if (!order || typeof order !== "object") {

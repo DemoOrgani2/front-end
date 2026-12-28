@@ -157,21 +157,28 @@
       return helpers.respondStatusBody(res, 429, JSON.stringify({message: "Too many coupon attempts. Please wait a few minutes."}));
     }
     // The total the basket showed: orders refuses the order if it would charge anything else.
+    // Required: an order is only ever charged at a total the shopper was shown.
     var expectedTotal = req.body && req.body.expectedTotal;
-    if (expectedTotal !== undefined && expectedTotal !== null) {
-      expectedTotal = String(expectedTotal);
-      if (!/^\d{1,9}(\.\d{1,2})?$/.test(expectedTotal)) {
-        return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Invalid order total."}));
-      }
-    } else {
-      expectedTotal = null;
+    if (expectedTotal === undefined || expectedTotal === null) {
+      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Please reload your basket and try again."}));
+    }
+    expectedTotal = String(expectedTotal);
+    if (!/^\d{1,9}(\.\d{1,2})?$/.test(expectedTotal)) {
+      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Invalid order total."}));
+    }
+    // Loyalty points to spend, as the basket showed them (orders checks the customer has them, atomically).
+    var points = req.body && req.body.points !== undefined && req.body.points !== null ? Number(req.body.points) : 0;
+    if (!(points >= 0 && points <= 10000000 && Math.floor(points) === points)) {
+      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Invalid number of points."}));
     }
 
     currencies.load(function (config) {
     // Priced and charged in the shopper's currency (the "currency" cookie), never one that is not offered.
     var currency = currencies.chosen(req, config);
     if (!currency) {
-      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "That currency is not available. Please choose another and check your basket."}));
+      // The chosen currency was withdrawn: back to US dollars, and the shopper re-checks the basket in them.
+      currencies.resetCookie(res);
+      return helpers.respondStatusBody(res, 409, JSON.stringify({message: "Your currency is no longer available, so prices are now in US dollars. Your order was not placed: please check your basket."}));
     }
     async.waterfall([
         function (callback) {
@@ -195,8 +202,9 @@
               order.coupon = coupon;
             }
             order.currency = currency;
-            if (expectedTotal !== null) {
-              order.expectedTotal = expectedTotal;
+            order.expectedTotal = expectedTotal;
+            if (points > 0) {
+              order.points = points;
             }
             callback(null, order, addressLink, cardLink);
           });
@@ -247,7 +255,9 @@
             uri: endpoints.ordersUrl + '/orders',
             method: 'POST',
             json: true,
-            body: order
+            body: order,
+            // Orders only takes orders from the shop (it charges the customer's saved card).
+            headers: {"X-Internal-Token": process.env.INTERNAL_API_TOKEN || ""}
           };
           console.log("Posting Order: " + JSON.stringify(order));
           request(options, function (error, response, body) {
@@ -258,6 +268,12 @@
             if (response.statusCode >= 400) {
               // Pass on only the message (e.g. "Coupon X is not valid."), never exception or path details.
               var message = (body && typeof body.message === "string") ? body.message : "Unable to place the order.";
+              if (response.statusCode === 400 && /^Currency [A-Z]{3} is not supported/.test(message)) {
+                // Withdrawn moments ago (before the shop's copy of the rates caught up): back to US dollars now.
+                currencies.resetCookie(res);
+                currencies.invalidate();
+                return callback(null, 409, {message: "Your currency is no longer available, so prices are now in US dollars. Your order was not placed: please check your basket."});
+              }
               return callback(null, response.statusCode, {message: message});
             }
             callback(null, response.statusCode, customerOrderView(body));
@@ -295,7 +311,8 @@
     currencies.load(function (config) {
     var currency = currencies.chosen(req, config);
     if (!currency) {
-      return couponReply(res, 400, {valid: false, discount: 0, message: "That currency is not available."});
+      currencies.resetCookie(res);
+      return couponReply(res, 409, {valid: false, discount: 0, message: "Your currency is no longer available, so prices are now in US dollars. Please reload the page."});
     }
     var rate = currencies.rateOf(config, currency);
     async.waterfall([
