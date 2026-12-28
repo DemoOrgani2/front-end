@@ -1,1 +1,38 @@
 /** Your theme modifications here **/
+
+/* Order progress (customer-order.html): Pending > Confirmed > Shipped > Delivered, or Cancelled. */
+.order-tracking { list-style: none; display: flex; padding: 0; margin: 20px 0 10px; }
+.order-tracking li { flex: 1; text-align: center; position: relative; color: #999; }
+.order-tracking li::before { content: ""; position: absolute; top: 17px; left: -50%; width: 100%; height: 3px; background: #ddd; z-index: 0; }
+.order-tracking li:first-child::before { display: none; }
+.order-tracking .step-icon { position: relative; z-index: 1; display: inline-block; width: 36px; height: 36px; line-height: 32px;
+  border-radius: 50%; border: 2px solid #ddd; background: #fff; font-size: 16px; }
+.order-tracking .step-label { display: block; margin-top: 6px; font-weight: 500; }
+.order-tracking .step-time { display: block; font-size: 12px; min-height: 17px; }
+.order-tracking li.done, .order-tracking li.current { color: #333; }
+.order-tracking li.done::before, .order-tracking li.current::before { background: #5cb85c; }
+.order-tracking li.done .step-icon { border-color: #5cb85c; background: #5cb85c; color: #fff; }
+.order-tracking li.current .step-icon { border-color: #4fbfa8; background: #4fbfa8; color: #fff; box-shadow: 0 0 0 4px rgba(79, 191, 168, 0.25); }
+.order-tracking li.current .step-label { font-weight: 700; }
+.order-tracking li.skipped .step-label { text-decoration: line-through; }
+.order-tracking li.cancelled { color: #d9534f; }
+.order-tracking li.cancelled::before { background: #d9534f; }
+.order-tracking li.cancelled .step-icon { border-color: #d9534f; background: #d9534f; color: #fff; }
+
+/* Order history: compact progress (one dot per step reached). */
+.tracking-dots { display: inline-block; margin-top: 4px; white-space: nowrap; }
+.tracking-dots .dot { display: inline-block; width: 9px; height: 9px; margin-right: 3px; border-radius: 50%; background: #ddd; }
+.tracking-dots .dot.on { background: #5cb85c; }
+.tracking-dots .dot.current { background: #4fbfa8; box-shadow: 0 0 0 2px rgba(79, 191, 168, 0.3); }
+.tracking-dots.cancelled .dot.on { background: #d9534f; }
+
+/* Narrow screens: a smaller tracker so all four steps fit. */
+@media (max-width: 480px) {
+  .order-tracking .step-icon { width: 28px; height: 28px; line-height: 24px; font-size: 12px; }
+  .order-tracking li::before { top: 13px; }
+  .order-tracking .step-label { font-size: 12px; }
+  .order-tracking .step-time { font-size: 10px; line-height: 1.2; padding: 0 2px; }
+}
+
+/* Long order numbers wrap instead of widening the page on phones. */
+#customer-order h2 { word-wrap: break-word; overflow-wrap: anywhere; }

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Returns desk - WeaveSocks</title>
+    <link href="/vendor/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/vendor/css/font-awesome.css" rel="stylesheet">
+    <link href="/desk.css" rel="stylesheet">
+</head>
+<body>
+<nav class="navbar navbar-inverse navbar-static-top">
+    <div class="container">
+        <span class="navbar-brand"><i class="fa fa-undo"></i> WeaveSocks returns desk</span>
+        <button id="signOut" type="button" class="btn btn-default navbar-btn navbar-right hidden">Sign out</button>
+    </div>
+</nav>
+<div class="container">
+    <div id="message" role="status" aria-live="polite"></div>
+
+    <div id="signIn" class="panel panel-default sign-in">
+        <div class="panel-body">
+            <h3>Sign in</h3>
+            <p class="text-muted">Enter the administrators' token (<code>secrets/admin-token</code>). It is kept in this browser
+                tab only, and sent only to this page's own server.</p>
+            <div class="form-group">
+                <label for="token">Admin token</label>
+                <input id="token" type="password" class="form-control" autocomplete="off">
+            </div>
+            <button id="signInButton" type="button" class="btn btn-primary">Sign in</button>
+        </div>
+    </div>
+
+    <div id="desk" class="hidden">
+        <ul class="nav nav-pills filters" id="filters">
+            <li data-filter="ACTION" class="active"><a href="#">Needs action <span class="badge" id="countAction"></span></a></li>
+            <li data-filter="REQUESTED"><a href="#">Requested</a></li>
+            <li data-filter="APPROVED"><a href="#">Approved</a></li>
+            <li data-filter="SENT_BACK"><a href="#">Sent back</a></li>
+            <li data-filter="RECEIVED"><a href="#">Received</a></li>
+            <li data-filter="DONE"><a href="#">Closed</a></li>
+            <li data-filter="ALL"><a href="#">All</a></li>
+            <li class="pull-right"><button id="reload" type="button" class="btn btn-default btn-sm"><i class="fa fa-refresh"></i> Reload</button></li>
+        </ul>
+        <div id="returns"></div>
+    </div>
+</div>
+<script src="/vendor/jquery.js"></script>
+<script src="/desk.js"></script>
+</body>
+</html>

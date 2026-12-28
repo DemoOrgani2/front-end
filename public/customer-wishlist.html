@@ -513,11 +513,11 @@ _________________________________________________________ -->
                     <div class="panel-body">
 
                         <ul class="nav nav-pills nav-stacked">
-                            <li class="active">
+                            <li>
                                 <a href="customer-orders.html"><i
                                         class="fa fa-list"></i> My orders</a>
                             </li>
-                            <li>
+                            <li class="active">
                                 <a href="customer-wishlist.html"><i
                                         class="fa fa-heart"></i> My wishlist</a>
                             </li>
@@ -540,403 +540,26 @@ _________________________________________________________ -->
 
             <div class="col-md-9" id="wishlist">
 
-                <ul class="breadcrumb">
-                    <li><a href="#">Home</a>
-                    </li>
-                    <li>Ladies</li>
-                </ul>
-
                 <div class="box">
                     <h1>My wishlist</h1>
-                    <p class="lead">Pellentesque habitant morbi tristique
-                        senectus et netus et malesuada fames ac turpis
-                        egestas.</p>
+                    <p class="lead">Products you saved for later. Move one to your basket when you are ready.</p>
+                    <div id="wishlist-message" aria-live="polite"></div>
+                    <p id="wishlist-empty" class="text-muted" style="display: none;">Your wishlist is empty. Save products
+                        from their page with <i class="fa fa-heart-o"></i> Save to wishlist.</p>
+                    <div class="table-responsive">
+                        <table class="table" id="wishlist-table" style="display: none;">
+                            <thead>
+                            <tr>
+                                <th colspan="2">Product</th>
+                                <th>Price</th>
+                                <th>Availability</th>
+                                <th></th>
+                            </tr>
+                            </thead>
+                            <tbody id="wishlist-items"></tbody>
+                        </table>
+                    </div>
                 </div>
-
-                <div class="row products">
-
-                    <div class="col-md-3 col-sm-4">
-                        <div class="product">
-                            <div class="flip-container">
-                                <div class="flipper">
-                                    <div class="front">
-                                        <a href="detail.html">
-                                            <img src="img/product1.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                    <div class="back">
-                                        <a href="detail.html">
-                                            <img src="img/product1_2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <a href="detail.html" class="invisible">
-                                <img src="img/product1.jpg" alt=""
-                                     class="img-responsive">
-                            </a>
-                            <div class="text">
-                                <h3><a href="detail.html">Fur coat with very but
-                                    very very long name</a></h3>
-                                <p class="price">$143.00</p>
-                                <p class="buttons">
-                                    <a href="detail.html"
-                                       class="btn btn-default">View detail</a>
-                                    <a href="basket.html"
-                                       class="btn btn-primary"><i
-                                            class="fa fa-shopping-cart"></i>Add
-                                        to cart</a>
-                                </p>
-                            </div>
-                            <!-- /.text -->
-                        </div>
-                        <!-- /.product -->
-                    </div>
-
-                    <div class="col-md-3 col-sm-4">
-                        <div class="product">
-                            <div class="flip-container">
-                                <div class="flipper">
-                                    <div class="front">
-                                        <a href="detail.html">
-                                            <img src="img/product2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                    <div class="back">
-                                        <a href="detail.html">
-                                            <img src="img/product2_2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <a href="detail.html" class="invisible">
-                                <img src="img/product2.jpg" alt=""
-                                     class="img-responsive">
-                            </a>
-                            <div class="text">
-                                <h3><a href="detail.html">White Blouse
-                                    Armani</a></h3>
-                                <p class="price">
-                                    <del>$280</del>
-                                    $143.00
-                                </p>
-                                <p class="buttons">
-                                    <a href="detail.html"
-                                       class="btn btn-default">View detail</a>
-                                    <a href="basket.html"
-                                       class="btn btn-primary"><i
-                                            class="fa fa-shopping-cart"></i>Add
-                                        to cart</a>
-                                </p>
-                            </div>
-                            <!-- /.text -->
-
-                            <div class="ribbon sale">
-                                <div class="theribbon">SALE</div>
-                                <div class="ribbon-background"></div>
-                            </div>
-                            <!-- /.ribbon -->
-
-                            <div class="ribbon new">
-                                <div class="theribbon">NEW</div>
-                                <div class="ribbon-background"></div>
-                            </div>
-                            <!-- /.ribbon -->
-
-                            <div class="ribbon gift">
-                                <div class="theribbon">GIFT</div>
-                                <div class="ribbon-background"></div>
-                            </div>
-                            <!-- /.ribbon -->
-                        </div>
-                        <!-- /.product -->
-                    </div>
-
-                    <div class="col-md-3 col-sm-4">
-                        <div class="product">
-                            <div class="flip-container">
-                                <div class="flipper">
-                                    <div class="front">
-                                        <a href="detail.html">
-                                            <img src="img/product3.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                    <div class="back">
-                                        <a href="detail.html">
-                                            <img src="img/product3_2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <a href="detail.html" class="invisible">
-                                <img src="img/product3.jpg" alt=""
-                                     class="img-responsive">
-                            </a>
-                            <div class="text">
-                                <h3><a href="detail.html">Black Blouse
-                                    Versace</a></h3>
-                                <p class="price">$143.00</p>
-                                <p class="buttons">
-                                    <a href="detail.html"
-                                       class="btn btn-default">View detail</a>
-                                    <a href="basket.html"
-                                       class="btn btn-primary"><i
-                                            class="fa fa-shopping-cart"></i>Add
-                                        to cart</a>
-                                </p>
-
-                            </div>
-                            <!-- /.text -->
-                        </div>
-                        <!-- /.product -->
-                    </div>
-
-                    <div class="col-md-3 col-sm-4">
-                        <div class="product">
-                            <div class="flip-container">
-                                <div class="flipper">
-                                    <div class="front">
-                                        <a href="detail.html">
-                                            <img src="img/product3.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                    <div class="back">
-                                        <a href="detail.html">
-                                            <img src="img/product3_2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <a href="detail.html" class="invisible">
-                                <img src="img/product3.jpg" alt=""
-                                     class="img-responsive">
-                            </a>
-                            <div class="text">
-                                <h3><a href="detail.html">Black Blouse
-                                    Versace</a></h3>
-                                <p class="price">$143.00</p>
-                                <p class="buttons">
-                                    <a href="detail.html"
-                                       class="btn btn-default">View detail</a>
-                                    <a href="basket.html"
-                                       class="btn btn-primary"><i
-                                            class="fa fa-shopping-cart"></i>Add
-                                        to cart</a>
-                                </p>
-
-                            </div>
-                            <!-- /.text -->
-                        </div>
-                        <!-- /.product -->
-                    </div>
-
-                    <div class="col-md-3 col-sm-4">
-                        <div class="product">
-                            <div class="flip-container">
-                                <div class="flipper">
-                                    <div class="front">
-                                        <a href="detail.html">
-                                            <img src="img/product2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                    <div class="back">
-                                        <a href="detail.html">
-                                            <img src="img/product2_2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <a href="detail.html" class="invisible">
-                                <img src="img/product2.jpg" alt=""
-                                     class="img-responsive">
-                            </a>
-                            <div class="text">
-                                <h3><a href="detail.html">White Blouse
-                                    Versace</a></h3>
-                                <p class="price">$143.00</p>
-                                <p class="buttons">
-                                    <a href="detail.html"
-                                       class="btn btn-default">View detail</a>
-                                    <a href="basket.html"
-                                       class="btn btn-primary"><i
-                                            class="fa fa-shopping-cart"></i>Add
-                                        to cart</a>
-                                </p>
-
-                            </div>
-                            <!-- /.text -->
-
-                            <div class="ribbon new">
-                                <div class="theribbon">NEW</div>
-                                <div class="ribbon-background"></div>
-                            </div>
-                            <!-- /.ribbon -->
-                        </div>
-                        <!-- /.product -->
-                    </div>
-
-                    <div class="col-md-3 col-sm-4">
-                        <div class="product">
-                            <div class="flip-container">
-                                <div class="flipper">
-                                    <div class="front">
-                                        <a href="detail.html">
-                                            <img src="img/product1.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                    <div class="back">
-                                        <a href="detail.html">
-                                            <img src="img/product1_2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <a href="detail.html" class="invisible">
-                                <img src="img/product1.jpg" alt=""
-                                     class="img-responsive">
-                            </a>
-                            <div class="text">
-                                <h3><a href="detail.html">Fur coat</a></h3>
-                                <p class="price">$143.00</p>
-                                <p class="buttons">
-                                    <a href="detail.html"
-                                       class="btn btn-default">View detail</a>
-                                    <a href="basket.html"
-                                       class="btn btn-primary"><i
-                                            class="fa fa-shopping-cart"></i>Add
-                                        to cart</a>
-                                </p>
-
-                            </div>
-                            <!-- /.text -->
-
-                            <div class="ribbon gift">
-                                <div class="theribbon">GIFT</div>
-                                <div class="ribbon-background"></div>
-                            </div>
-                            <!-- /.ribbon -->
-
-                        </div>
-                        <!-- /.product -->
-                    </div>
-                    <!-- /.col-md-4 -->
-
-                    <div class="col-md-3 col-sm-4">
-                        <div class="product">
-                            <div class="flip-container">
-                                <div class="flipper">
-                                    <div class="front">
-                                        <a href="detail.html">
-                                            <img src="img/product2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                    <div class="back">
-                                        <a href="detail.html">
-                                            <img src="img/product2_2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <a href="detail.html" class="invisible">
-                                <img src="img/product2.jpg" alt=""
-                                     class="img-responsive">
-                            </a>
-                            <div class="text">
-                                <h3><a href="detail.html">White Blouse
-                                    Armani</a></h3>
-                                <p class="price">
-                                    <del>$280</del>
-                                    $143.00
-                                </p>
-                                <p class="buttons">
-                                    <a href="detail.html"
-                                       class="btn btn-default">View detail</a>
-                                    <a href="basket.html"
-                                       class="btn btn-primary"><i
-                                            class="fa fa-shopping-cart"></i>Add
-                                        to cart</a>
-                                </p>
-                            </div>
-                            <!-- /.text -->
-
-                            <div class="ribbon sale">
-                                <div class="theribbon">SALE</div>
-                                <div class="ribbon-background"></div>
-                            </div>
-                            <!-- /.ribbon -->
-
-                            <div class="ribbon new">
-                                <div class="theribbon">NEW</div>
-                                <div class="ribbon-background"></div>
-                            </div>
-                            <!-- /.ribbon -->
-
-                            <div class="ribbon gift">
-                                <div class="theribbon">GIFT</div>
-                                <div class="ribbon-background"></div>
-                            </div>
-                            <!-- /.ribbon -->
-                        </div>
-                        <!-- /.product -->
-                    </div>
-
-                    <div class="col-md-3 col-sm-4">
-                        <div class="product">
-                            <div class="flip-container">
-                                <div class="flipper">
-                                    <div class="front">
-                                        <a href="detail.html">
-                                            <img src="img/product3.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                    <div class="back">
-                                        <a href="detail.html">
-                                            <img src="img/product3_2.jpg" alt=""
-                                                 class="img-responsive">
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <a href="detail.html" class="invisible">
-                                <img src="img/product3.jpg" alt=""
-                                     class="img-responsive">
-                            </a>
-                            <div class="text">
-                                <h3><a href="detail.html">Black Blouse
-                                    Versace</a></h3>
-                                <p class="price">$143.00</p>
-                                <p class="buttons">
-                                    <a href="detail.html"
-                                       class="btn btn-default">View detail</a>
-                                    <a href="basket.html"
-                                       class="btn btn-primary"><i
-                                            class="fa fa-shopping-cart"></i>Add
-                                        to cart</a>
-                                </p>
-
-                            </div>
-                            <!-- /.text -->
-                        </div>
-                        <!-- /.product -->
-                    </div>
-
-                </div>
-                <!-- /.products -->
 
             </div>
         </div>
@@ -962,6 +585,8 @@ _________________________________________________________ -->
 <script src="js/owl.carousel.min.js"></script>
 <script src="js/front.js"></script>
 <script src="js/jquery.query-object.js"></script>
+<script src="/currencies.js"></script>
+<script src="js/currency.js"></script>
 <script src="js/client.js"></script>
 <script>
 
@@ -970,11 +595,74 @@ _________________________________________________________ -->
             contentType: "application/json; charset=utf-8"
         });
 
-        console.log("Loading components for category.html");
         $("#topbar").load("topbar.html");
         $("#navbar").load("navbar.html");
         $("#footer").load("footer.html");
-    })
+        renderWishlist();
+    });
+
+    // The saved products, each with its current price (and a note if it dropped since it was saved), stock, and
+    // buttons to move it to the basket or remove it. Product names come from the catalogue: inserted as text.
+    function renderWishlist() {
+        $.ajax({url: "/wishlist", dataType: "json", cache: false}).done(function (items) {
+            var body = $('#wishlist-items').empty();
+            $('#wishlist-empty').toggle(items.length === 0);
+            $('#wishlist-table').toggle(items.length > 0);
+            $.each(items, function (i, w) {
+                var row = $('<tr class="wishlist-item"></tr>').attr('data-id', w.itemId);
+                var link = $('<a></a>').attr('href', 'detail.html?id=' + encodeURIComponent(w.itemId));
+                row.append($('<td style="width: 70px;"></td>').append(w.imageUrl ? link.clone().append(
+                    $('<img style="max-width: 60px;">').attr('src', w.imageUrl).attr('alt', w.name || '')) : ''));
+                row.append($('<td></td>').append(w.available ? link.text(w.name) : $('<span class="text-muted"></span>')
+                    .text('No longer sold')));
+                var price = $('<td class="wishlist-price"></td>');
+                if (w.available) {
+                    price.text(catalogueMoney(w.price));
+                    if (w.priceWhenAdded > 0 && w.price < w.priceWhenAdded) {
+                        price.append($('<br><small class="text-success price-drop"></small>'))
+                            .find('small').text('Down from ' + catalogueMoney(w.priceWhenAdded));
+                    }
+                }
+                row.append(price);
+                row.append($('<td></td>').append(w.available ? stockLabel(w.count) : ''));
+                var actions = $('<td class="text-right" style="white-space: nowrap;"></td>');
+                if (w.available) {
+                    var max = Math.max(1, Math.min(w.count, 20));
+                    var qty = $('<input type="number" class="form-control input-sm wishlist-qty" min="1" style="width: 64px; display: inline-block;">')
+                        .attr('max', max).val(1).attr('aria-label', 'Quantity').prop('disabled', !(w.count > 0));
+                    actions.append(qty).append(' ');
+                    actions.append($('<button type="button" class="btn btn-primary btn-sm move-to-cart"><i class="fa fa-shopping-cart"></i> Move to basket</button>')
+                        .prop('disabled', !(w.count > 0)).click(function () {
+                            var b = $(this).prop('disabled', true);
+                            moveWishlistToCart(w.itemId, Number(qty.val()) || 1).done(function (r) {
+                                wishlistMessage('success', r.message);
+                                renderWishlist();
+                            }).fail(function (jqXHR) {
+                                wishlistMessage('danger', (jqXHR.responseJSON && jqXHR.responseJSON.message) || 'Could not move it to your basket.');
+                                b.prop('disabled', false);
+                            });
+                        })).append(' ');
+                    // Check out this sock now (the chosen quantity), leaving the basket and the wishlist as they are.
+                    actions.append($('<button type="button" class="btn btn-success btn-sm buy-now"><i class="fa fa-bolt"></i> Buy now</button>')
+                        .prop('disabled', !(w.count > 0)).click(function () {
+                            buyNow(w.itemId, Math.max(1, Math.min(Number(qty.val()) || 1, 20)));
+                        })).append(' ');
+                }
+                actions.append($('<button type="button" class="btn btn-default btn-sm remove-from-wishlist"><i class="fa fa-trash-o"></i> Remove</button>')
+                    .click(function () {
+                        removeFromWishlist(w.itemId).always(renderWishlist);
+                    }));
+                body.append(row.append(actions));
+            });
+        }).fail(function (jqXHR) {
+            wishlistMessage(jqXHR.status === 401 ? 'warning' : 'danger', jqXHR.status === 401
+                ? 'Log in to see your wishlist.' : 'Your wishlist is not available right now.');
+        });
+    }
+
+    function wishlistMessage(kind, text) {
+        $('#wishlist-message').empty().append($('<div class="alert"></div>').addClass('alert-' + kind).text(text));
+    }
 </script>
 
 </body>

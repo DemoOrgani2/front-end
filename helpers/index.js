@@ -12,14 +12,14 @@
    * app.use(helpers.errorHandler);
    * */
 
+  // Logs the error; the reply carries only a message (no error object, internal hosts or stack traces).
+  // Messages of client errors (4xx) are kept; server errors get a generic message.
   helpers.errorHandler = function(err, req, res, next) {
-    var ret = {
-      message: err.message,
-      error:   err
-    };
+    var status = err.status || 500;
+    console.error("Request " + req.method + " " + req.originalUrl + " failed: " + (err.stack || err));
     res.
-      status(err.status || 500).
-      send(ret);
+      status(status).
+      send({message: status < 500 && err.message ? err.message : "Something went wrong. Please try again."});
   };
 
   helpers.sessionMiddleware = function(err, req, res, next) {

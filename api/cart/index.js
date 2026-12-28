@@ -6,7 +6,11 @@
     , request   = require("request")
     , helpers   = require("../../helpers")
     , endpoints = require("../endpoints")
+    , addToCart = require("./add")
     , app       = express()
+
+  // Most of one sock per basket line; orders enforces the same limit (ORDER_MAX_QUANTITY_PER_ITEM there).
+  var MAX_PER_ITEM = parseInt(process.env.ORDER_MAX_QUANTITY_PER_ITEM, 10) || 20;
 
   // List items in cart for current logged in user.
   app.get("/cart", function (req, res, next) {
@@ -72,30 +76,12 @@
 
     var custId = helpers.getCustomerId(req, app.get("env"));
 
-    async.waterfall([
-        function (callback) {
-          request(endpoints.catalogueUrl + "/catalogue/" + req.body.id.toString(), function (error, response, body) {
-            console.log(body);
-            callback(error, JSON.parse(body));
-          });
-        },
-        function (item, callback) {
-          var options = {
-            uri: endpoints.cartsUrl + "/" + custId + "/items",
-            method: 'POST',
-            json: true,
-            body: {itemId: item.id, unitPrice: item.price}
-          };
-          console.log("POST to carts: " + options.uri + " body: " + JSON.stringify(options.body));
-          request(options, function (error, response, body) {
-            if (error) {
-              callback(error)
-                return;
-            }
-            callback(null, response.statusCode);
-          });
-        }
-    ], function (err, statusCode) {
+    // The shop's rules for adding to the basket (also used by "move to cart" on the wishlist).
+    addToCart(custId, req.body.id, function (err, statusCode) {
+      if (err && (err.status === 409 || err.status === 404)) {
+        res.setHeader("Content-Type", "application/json");
+        return helpers.respondStatusBody(res, err.status, JSON.stringify({message: err.message}));
+      }
       if (err) {
         return next(err);
       }
@@ -114,9 +100,9 @@
       next(new Error("Must pass id of item to update"), 400);
       return;
     }
-    if (req.body.quantity == null) {
-      next(new Error("Must pass quantity to update"), 400);
-      return;
+    var quantity = Number(req.body.quantity);
+    if (req.body.quantity == null || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
+      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Quantity must be a whole number from 1 to 1000."}));
     }
     var custId = helpers.getCustomerId(req, app.get("env"));
 
@@ -128,11 +114,25 @@
           });
         },
         function (item, callback) {
+          // No more than is in stock. (Orders checks stock again, atomically, when the order is placed.)
+          var inStock = item.count > 0 ? item.count : 0;
+          if (quantity > MAX_PER_ITEM && inStock >= MAX_PER_ITEM) {
+            var overLimit = new Error("You can order at most " + MAX_PER_ITEM + " of each sock.");
+            overLimit.status = 409;
+            return callback(overLimit);
+          }
+          if (quantity > inStock) {
+            var short = new Error(inStock > 0
+                ? "Only " + inStock + " of " + (item.name || "this item") + (inStock === 1 ? " is" : " are") + " left."
+                : (item.name || "This item") + " is out of stock.");
+            short.status = 409;
+            return callback(short);
+          }
           var options = {
             uri: endpoints.cartsUrl + "/" + custId + "/items",
             method: 'PATCH',
             json: true,
-            body: {itemId: item.id, quantity: parseInt(req.body.quantity), unitPrice: item.price}
+            body: {itemId: item.id, quantity: quantity, unitPrice: item.price}
           };
           console.log("PATCH to carts: " + options.uri + " body: " + JSON.stringify(options.body));
           request(options, function (error, response, body) {
@@ -144,6 +144,10 @@
           });
         }
     ], function (err, statusCode) {
+      if (err && err.status === 409) {
+        res.setHeader("Content-Type", "application/json");
+        return helpers.respondStatusBody(res, 409, JSON.stringify({message: err.message}));
+      }
       if (err) {
         return next(err);
       }

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="utf-8">
+    <meta name="robots" content="all,follow">
+    <meta name="googlebot" content="index,follow,snippet,archive">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="WeaveSocks Demo App">
+    <meta name="author" content="Ondrej Svestka | ondrejsvestka.cz">
+    <meta name="keywords" content="">
+
+    <title>
+        WeaveSocks
+    </title>
+
+    <meta name="keywords" content="">
+
+    <link href='https://fonts.googleapis.com/css?family=Roboto:400,500,700,300,100'
+          rel='stylesheet' type='text/css'>
+
+    <!-- styles -->
+    <link href="css/font-awesome.css" rel="stylesheet">
+    <link href="css/bootstrap.min.css" rel="stylesheet">
+    <link href="css/animate.min.css" rel="stylesheet">
+    <link href="css/owl.carousel.css" rel="stylesheet">
+    <link href="css/owl.theme.css" rel="stylesheet">
+
+    <!-- theme stylesheet -->
+    <link href="css/style.blue.css" rel="stylesheet" id="theme-stylesheet">
+
+    <!-- your stylesheet with modifications -->
+    <link href="css/custom.css" rel="stylesheet">
+
+    <script src="js/respond.min.js"></script>
+
+    <link rel="shortcut icon" href="favicon.png">
+
+
+</head>
+
+<body>
+<div id="topbar"></div>
+<div id="navbar"></div>
+
+<div id="all">
+
+    <div id="content">
+        <div class="container">
+
+            <div class="col-md-12">
+
+                <ul class="breadcrumb">
+                    <li><a href="#">Home</a>
+                    </li>
+                    <li>Premium membership</li>
+                </ul>
+
+            </div>
+
+            <div class="col-md-3">
+                <!-- *** CUSTOMER MENU ***
+_________________________________________________________ -->
+                <div class="panel panel-default sidebar-menu">
+
+                    <div class="panel-heading">
+                        <h3 class="panel-title">Customer section</h3>
+                    </div>
+
+                    <div class="panel-body">
+
+                        <ul class="nav nav-pills nav-stacked">
+                            <li>
+                                <a href="customer-orders.html"><i
+                                        class="fa fa-list"></i> My orders</a>
+                            </li>
+                            <li class="active">
+                                <a href="customer-membership.html"><i
+                                        class="fa fa-star"></i> Premium membership</a>
+                            </li>
+                            <li>
+                                <a href="customer-wishlist.html"><i
+                                        class="fa fa-heart"></i> My wishlist</a>
+                            </li>
+                            <!--<li>-->
+                            <!--<a href="customer-account.html"><i-->
+                            <!--class="fa fa-user"></i> My account</a>-->
+                            <!--</li>-->
+                            <!--<li>-->
+                            <!--<a href="index.html"><i-->
+                            <!--class="fa fa-sign-out"></i> Logout</a>-->
+                            <!--</li>-->
+                        </ul>
+                    </div>
+
+                </div>
+                <!-- /.col-md-3 -->
+
+                <!-- *** CUSTOMER MENU END *** -->
+            </div>
+
+            <div class="col-md-9" id="customer-membership">
+                <div class="box">
+                    <h1><i class="fa fa-star"></i> Premium membership</h1>
+
+                    <p class="lead" id="membership-status">Loading your membership&hellip;</p>
+
+                    <div class="row">
+                        <div class="col-sm-6">
+                            <h4>Benefits</h4>
+                            <ul>
+                                <li><strong id="benefit-discount">10% off</strong> every item, on every order</li>
+                                <li><strong>Free shipping</strong> on every order (normally <span id="benefit-shipping"></span>)</li>
+                                <li>Coupons still work on top of your member price</li>
+                            </ul>
+                            <p><strong id="plan-price"></strong> a year, renewed automatically until you cancel.</p>
+                        </div>
+                        <div class="col-sm-6" id="membership-savings" style="display: none;">
+                            <h4>Your savings</h4>
+                            <p class="lead text-success"><strong id="savings-total"></strong></p>
+                            <p class="text-muted" id="savings-orders"></p>
+                            <p class="text-muted" id="savings-fees"></p>
+                        </div>
+                    </div>
+
+                    <hr>
+
+                    <div id="membership-message" aria-live="polite"></div>
+                    <p id="membership-actions"></p>
+                    <p class="text-muted"><small>The fee is charged to your saved card when you join and on each
+                        renewal date. If you cancel, you keep Premium prices until the end of the year you have paid
+                        for and are not charged again. Orders already placed keep the prices you paid.</small></p>
+                </div>
+            </div>
+
+        </div>
+        <!-- /.container -->
+    </div>
+    <!-- /#content -->
+
+    <div id="footer"></div>
+</div>
+<!-- /#all -->
+
+
+<!-- *** SCRIPTS TO INCLUDE ***
+_________________________________________________________ -->
+<script src="js/jquery-1.11.0.min.js"></script>
+<script src="js/bootstrap.min.js"></script>
+<script src="js/jquery.cookie.js"></script>
+<script src="js/waypoints.min.js"></script>
+<script src="js/modernizr.js"></script>
+<script src="js/bootstrap-hover-dropdown.js"></script>
+<script src="js/owl.carousel.min.js"></script>
+<script src="js/front.js"></script>
+<script src="js/jquery.query-object.js"></script>
+<script src="/currencies.js"></script>
+<script src="js/currency.js"></script>
+<script src="js/client.js"></script>
+<script>
+
+    $(document).ready(function () {
+        $.ajaxSetup({
+            contentType: "application/json; charset=utf-8"
+        });
+
+        console.log("Loading components for basket.html");
+        $("#topbar").load("topbar.html");
+        $("#navbar").load("navbar.html");
+        $("#footer").load("footer.html");
+    })
+</script>
+
+<script>
+    function membershipMessage(kind, text) {
+        $('#membership-message').empty().append($('<div class="alert"></div>').addClass('alert-' + kind).text(text));
+    }
+
+    function date(value) {
+        return new Date(value).toLocaleDateString();
+    }
+
+    function actionButton(id, kind, label, confirmText, request, done) {
+        return $('<button type="button"></button>').attr('id', id).addClass('btn btn-' + kind).text(label).click(function () {
+            if (confirmText && !window.confirm(confirmText)) {
+                return;
+            }
+            var button = $(this).prop('disabled', true);
+            request().done(function (updated) {
+                renderMembership(updated);
+                showMembershipStatus();
+                done(updated);
+            }).fail(function (jqXHR) {
+                button.prop('disabled', false);
+                membershipMessage('danger', membershipError(jqXHR));
+            });
+        });
+    }
+
+    function renderMembership(m) {
+        $('#benefit-discount').text(m.discountPercent + '% off');
+        // Shipping is shown in the shopper's currency (it is charged with each order); the fee and savings stay in
+        // US dollars, the currency the fee is charged in.
+        $('#benefit-shipping').text(catalogueMoney(m.standardShipping));
+        $('#plan-price').text(formatMoney(m.fee, 'USD'));
+        if (shopCurrency() !== 'USD') {
+            $('#plan-price').after($('<small class="text-muted"></small>').text(' (charged in US dollars)'));
+        }
+        var actions = $('#membership-actions').empty();
+        var status = $('#membership-status').empty();
+        if (!m.loggedIn) {
+            status.text('Log in to join Premium.');
+            actions.append($('<a href="#" class="btn btn-primary" data-toggle="modal" data-target="#login-modal">Log in</a>'));
+            $('#membership-savings').hide();
+            return;
+        }
+        var join = function (label) {
+            return actionButton('membership-join', 'warning btn-lg', label,
+                'Join Premium for ' + formatMoney(m.fee, 'USD') + ' a year? Your saved card will be charged now and each year until you cancel.',
+                joinPremium, function () {
+                    membershipMessage('success', 'Welcome to Premium! Member prices and free shipping apply from your next order.');
+                });
+        };
+        if (m.member) {
+            status.append('<span class="label label-warning"><i class="fa fa-star"></i> Premium member</span> ')
+                .append(document.createTextNode(m.since ? 'since ' + date(m.since) + '. ' : ''));
+            if (m.paymentUnconfirmed) {
+                status.append(document.createTextNode('Until ' + date(m.expiresAt) + '. We could not confirm your last '
+                    + 'payment and are checking it: you will not be charged again until then.'));
+            } else if (m.renewalDue) {
+                status.append(document.createTextNode('Your year ended on ' + date(m.expiresAt) + '. It renews when you '
+                    + 'place your next order (' + formatMoney(m.fee, 'USD') + '), unless you cancel.'));
+                actions.append(actionButton('membership-cancel', 'default', 'Cancel membership',
+                    'Cancel Premium? Your next order will be at regular prices and you will not be charged for Premium.',
+                    cancelPremium, function () {
+                        membershipMessage('info', 'Your membership is cancelled and will not renew.');
+                    }));
+            } else if (m.complimentary) {
+                status.append(document.createTextNode('Complimentary membership until ' + date(m.expiresAt) + '.'));
+            } else if (m.autoRenew) {
+                status.append(document.createTextNode(describeMembershipEnd(m)));
+                actions.append(actionButton('membership-cancel', 'default', 'Cancel membership',
+                    'Cancel Premium? You keep member prices until ' + date(m.expiresAt) + ' and will not be charged again.',
+                    cancelPremium, function (updated) {
+                        membershipMessage('info', 'Your membership is cancelled. You keep Premium until ' + date(updated.expiresAt) + '.');
+                    }));
+            } else {
+                status.append(document.createTextNode('Cancelled: you keep Premium until ' + date(m.expiresAt) + '.'));
+                actions.append(actionButton('membership-resume', 'warning', 'Keep my membership', null, joinPremium, function (updated) {
+                    membershipMessage('success', 'Your membership will renew on ' + date(updated.expiresAt) + '.');
+                }));
+            }
+        } else {
+            if (m.renewalFailedAt) {
+                status.text('Your membership ended because the renewal payment on ' + date(m.renewalFailedAt) + ' was declined.');
+            } else if (m.expiresAt) {
+                status.text('Your membership ended on ' + date(m.expiresAt) + '. Join again any time.');
+            } else {
+                status.text('You are not a Premium member yet.');
+            }
+            actions.append(join('Join Premium for ' + formatMoney(m.fee, 'USD') + ' a year'));
+        }
+        if (m.memberOrders > 0 || m.member) {
+            $('#savings-total').text(formatMoney(m.savings, 'USD'));
+            $('#savings-orders').text(m.memberOrders === 1 ? 'Saved on 1 order placed as a member.'
+                : 'Saved on ' + m.memberOrders + ' orders placed as a member.');
+            var net = Math.round((m.savings - m.totalPaid) * 100) / 100;
+            $('#savings-fees').text('Membership fees paid: ' + formatMoney(m.totalPaid, 'USD') + ' (' +
+                (net >= 0 ? 'net saving ' + formatMoney(net, 'USD') : formatMoney(-net, 'USD') + ' more than saved so far') + ').');
+            $('#membership-savings').show();
+        } else {
+            $('#membership-savings').hide();
+        }
+    }
+
+    $(document).ready(function () {
+        getMembership().done(renderMembership).fail(function (jqXHR) {
+            $('#membership-status').text(membershipError(jqXHR));
+        });
+    });
+</script>
+
+</body>
+
+</html>

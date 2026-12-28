@@ -11,11 +11,23 @@ var request      = require("request")
   , cart         = require("./api/cart")
   , catalogue    = require("./api/catalogue")
   , orders       = require("./api/orders")
+  , returns      = require("./api/returns")
+  , membership   = require("./api/membership")
+  , currencies   = require("./api/currencies")
+  , loyalty      = require("./api/loyalty")
+  , wishlist     = require("./api/wishlist")
   , user         = require("./api/user")
   , metrics      = require("./api/metrics")
   , app          = express()
 
 
+// No other site may show the shop's pages in a frame (clickjacking: e.g. a framed checkout or Buy now page with a
+// decoy over the order button). Set first, so every response carries it: pages, API answers and redirects.
+app.use(function (req, res, next) {
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  next();
+});
 app.use(helpers.rewriteSlash);
 app.use(metrics);
 app.use(express.static("public"));
@@ -47,8 +59,21 @@ process.argv.forEach(function (val, index, array) {
 /* Mount API endpoints */
 app.use(cart);
 app.use(catalogue);
+app.use(returns); // before orders: its "/orders/*" catch-all would answer /orders/{id}/returns
 app.use(orders);
+app.use(membership);
+app.use(currencies);
+app.use(loyalty);
+app.use(wishlist);
 app.use(user);
+
+// The returns desk, for staff, on its own port (and so its own origin): see api/desk/index.js.
+if (process.env.DESK_PORT) {
+  var desk = require("./api/desk");
+  desk.listen(Number(process.env.DESK_PORT), function () {
+    console.log("Returns desk listening on port " + process.env.DESK_PORT);
+  });
+}
 
 app.use(helpers.errorHandler);
 
