@@ -92,6 +92,7 @@
                                 sizing</a>
                             </p>
                             <p id="price" class="price"></p>
+                            <p id="stock" class="text-center"></p>
 
                             <p class="text-center buttons">
                                 <a id="buttonCart" class="btn btn-primary"><i
@@ -183,6 +184,8 @@ _________________________________________________________ -->
 <script src="js/owl.carousel.min.js"></script>
 <script src="js/front.js"></script>
 <script src="js/jquery.query-object.js"></script>
+<script src="/currencies.js"></script>
+<script src="js/currency.js"></script>
 <script src="js/client.js"></script>
 <script>
 
@@ -203,10 +206,16 @@ _________________________________________________________ -->
         $.getJSON('/catalogue/' + id, function (data) {
             $("#title").text(data.name);
             $("#breadcrumb").text(data.name);
-            $("#price").text("$" + data.price.toFixed(2)).attr("data-price", data.price);
+            $("#price").text(catalogueMoney(data.price)).attr("data-price", data.price);
             showMemberPrices();
             $("#imageMain").attr("src", data.imageUrl[0]);
-            $("#buttonCart").attr("onClick", "addToCart(\'" + data.id + "\')");
+            $("#stock").empty().append(stockLabel(data.count));
+            if (data.count > 0) {
+                $("#buttonCart").attr("onClick", "addToCart(\'" + data.id + "\')");
+            } else {
+                $("#buttonCart").addClass("disabled").attr("aria-disabled", "true")
+                    .html('<i class="fa fa-ban"></i> Out of stock');
+            }
             var thumbHtml = "";
             for (var i = 0; i < data.imageUrl.length; i++) {
                 thumbHtml = thumbHtml +
@@ -243,10 +252,10 @@ _________________________________________________________ -->
                                     </a>\
                                     <div class="text">\
                                         <h3><a href="detail.html?id=' + element.id + '">' + element.name + '</a></h3>\
-                                        <p class="price" data-price="' + Number(element.price) + '">$' + Number(element.price).toFixed(2) + '</p>\
+                                        <p class="price" data-price="' + Number(element.price) + '">' + catalogueMoney(element.price) + '</p>\
                                         <p class="buttons">\
                                             <a href="detail.html?id=' + element.id + '" class="btn btn-default">View detail</a>\
-                                            <a href="#" onclick="addToCart(\'' + element.id + '\')" class="btn btn-primary"><i class="fa fa-shopping-cart"></i>Add to cart</a>\
+                                            ' + (element.count > 0 ? '<a href="#" onclick="addToCart(\'' + element.id + '\')" class="btn btn-primary"><i class="fa fa-shopping-cart"></i>Add to cart</a>' : '<a class="btn btn-primary disabled" aria-disabled="true"><i class="fa fa-ban"></i>Out of stock</a>') + '\
                                         </p>\
                                     </div>\
                                 </div>\

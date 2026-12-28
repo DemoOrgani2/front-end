@@ -237,27 +237,27 @@
                             <tbody>
                             <tr>
                                 <td>Order subtotal</td>
-                                <th id="orderSubtotal">$0.00</th>
+                                <th id="orderSubtotal"></th>
                             </tr>
                             <tr id="orderMemberRow" style="display: none;">
                                 <td>Premium discount <span id="orderMemberPercent" class="label label-warning"></span></td>
-                                <th id="orderMemberDiscount">-$0.00</th>
+                                <th id="orderMemberDiscount"></th>
                             </tr>
                             <tr id="orderDiscountRow" style="display: none;">
                                 <td>Discount <span id="orderDiscountCode" class="label label-success"></span></td>
-                                <th id="orderDiscount">-$0.00</th>
+                                <th id="orderDiscount"></th>
                             </tr>
                             <tr>
                                 <td>Shipping and handling</td>
-                                <th id="orderShipping">$0.00</th>
+                                <th id="orderShipping"></th>
                             </tr>
                             <tr>
                                 <td>Tax</td>
-                                <th id="orderTax">$0.00</th>
+                                <th id="orderTax"></th>
                             </tr>
                             <tr class="total">
                                 <td>Total</td>
-                                <th id="orderGrandTotal">$0.00</th>
+                                <th id="orderGrandTotal"></th>
                             </tr>
                             </tbody>
                         </table>
@@ -315,6 +315,8 @@ _________________________________________________________ -->
 <script src="js/owl.carousel.min.js"></script>
 <script src="js/front.js"></script>
 <script src="js/jquery.query-object.js"></script>
+<script src="/currencies.js"></script>
+<script src="js/currency.js"></script>
 <script src="js/client.js"></script>
 <script>
 
@@ -367,8 +369,10 @@ _________________________________________________________ -->
 		next();
 	}
 
-    // Checkout totals. The discount shown here is a preview; the orders service re-checks the
-    // coupon against the cart when the order is placed and charges what it computes.
+    // Checkout totals, in the shopper's currency. Each catalogue price (US dollars) is converted once, and everything
+    // else is computed on the converted prices, exactly as the orders service prices the order. The discount shown
+    // here is a preview; orders re-checks the coupon when the order is placed, and refuses the order if its total
+    // differs from the one shown here (window.shownOrderTotal), so nothing else is ever charged.
     // Premium members: 10% off the items first, then the coupon on what is left, and free shipping.
     var checkout = {subtotal: 0, discount: 0, coupon: "", couponType: "", couponValue: 0, membership: null};
 
@@ -387,12 +391,13 @@ _________________________________________________________ -->
 
     function priceFor(member) {
         var m = checkout.membership || {discountPercent: 10, standardShipping: 4.99};
+        // Standard shipping is set in US dollars, like catalogue prices: converted the same way.
         var memberDiscount = member ? memberDiscountOf(checkout.subtotal, m.discountPercent) : 0;
         var base = (cents(checkout.subtotal) - cents(memberDiscount)) / 100;
         // For the current status use the discount the server confirmed; for the other status, preview it.
         var current = !!(checkout.membership && checkout.membership.member) === member;
         var discount = current ? checkout.discount : couponDiscountOn(base);
-        var shipping = member ? 0 : Number(m.standardShipping);
+        var shipping = member ? 0 : toShopCurrency(Number(m.standardShipping));
         var total = Math.max(cents(base) - cents(discount), 0) + cents(shipping);
         return {memberDiscount: memberDiscount, discount: discount, shipping: shipping, total: total / 100};
     }
@@ -413,7 +418,7 @@ _________________________________________________________ -->
                 .append(document.createTextNode(' (' + what + ').'));
             if (m.renewalDue) {
                 memberBox.append($('<div class="premium-renewal"></div>').text('Your Premium year has ended: placing this '
-                    + 'order renews it and charges ' + formatMoney(m.fee) + ' to your saved card.'));
+                    + 'order renews it and charges ' + formatMoney(m.fee, 'USD') + ' to your saved card.'));
             }
             box.append(memberBox);
             return;
@@ -421,11 +426,12 @@ _________________________________________________________ -->
         var offer = $('<div class="alert alert-info"></div>')
             .append('<i class="fa fa-star-o"></i> ')
             .append($('<strong></strong>').text('Save ' + formatMoney(saving) + ' on this order with Premium'))
-            .append(document.createTextNode(': ' + what + '. Premium costs ' + formatMoney(m.fee) + ' a year. '));
+            .append(document.createTextNode(': ' + what + '. Premium costs ' + formatMoney(m.fee, 'USD') + ' a year'
+                + (shopCurrency() === 'USD' ? '' : ' (charged in US dollars)') + '. '));
         if (m.loggedIn) {
             offer.append($('<button type="button" id="premium-join" class="btn btn-warning btn-sm"></button>')
-                .text('Join Premium for ' + formatMoney(m.fee)).click(function () {
-                if (!window.confirm('Join Premium for ' + formatMoney(m.fee) + ' a year? Your saved card will be charged now and '
+                .text('Join Premium for ' + formatMoney(m.fee, 'USD')).click(function () {
+                if (!window.confirm('Join Premium for ' + formatMoney(m.fee, 'USD') + ' a year? Your saved card will be charged now and '
                         + 'each year until you cancel.')) {
                     return;
                 }
@@ -451,7 +457,7 @@ _________________________________________________________ -->
         var lines = rows.map(function () { return Number($(this).attr('data-line-cents')) || 0; }).get();
         var shares = member ? allocateDiscount(lines, cents(memberDiscount)) : lines.map(function () { return 0; });
         rows.each(function (i) {
-            $(this).find('.line-discount').text(shares[i] ? '-' + formatMoney(shares[i] / 100) : '$0.00');
+            $(this).find('.line-discount').text(shares[i] ? '-' + formatMoney(shares[i] / 100) : formatMoney(0));
             $(this).find('.line-total').text(formatMoney((lines[i] - shares[i]) / 100));
         });
     }
@@ -460,14 +466,15 @@ _________________________________________________________ -->
         var member = !!(checkout.membership && checkout.membership.member);
         var price = priceFor(member);
         renderLineDiscounts(member, price.memberDiscount);
-        $('#cartTotal').text('$' + checkout.subtotal.toFixed(2));
-        $('#orderSubtotal').text('$' + checkout.subtotal.toFixed(2));
+        $('#cartTotal').text(formatMoney(checkout.subtotal));
+        $('#orderTax').text(formatMoney(0));
+        $('#orderSubtotal').text(formatMoney(checkout.subtotal));
         if (member) {
             $('#orderMemberPercent').text(checkout.membership.discountPercent + '% off');
             $('#orderMemberDiscount').text('-' + formatMoney(price.memberDiscount));
             $('#orderMemberRow').show();
             $('#orderShipping').empty()
-                .append($('<del class="text-muted"></del>').text(formatMoney(checkout.membership.standardShipping)))
+                .append($('<del class="text-muted"></del>').text(formatMoney(toShopCurrency(checkout.membership.standardShipping))))
                 .append(' Free');
         } else {
             $('#orderMemberRow').hide();
@@ -476,12 +483,14 @@ _________________________________________________________ -->
         renderPremiumSummary();
         if (checkout.coupon) {
             $('#orderDiscountCode').text(checkout.coupon);
-            $('#orderDiscount').text('-$' + checkout.discount.toFixed(2));
+            $('#orderDiscount').text('-' + formatMoney(checkout.discount));
             $('#orderDiscountRow').show();
         } else {
             $('#orderDiscountRow').hide();
         }
         $('#orderGrandTotal').text(formatMoney(price.total));
+        // Sent with the order: orders charges exactly this, or refuses the order.
+        window.shownOrderTotal = checkout.subtotal > 0 ? price.total : null;
     }
 
     function couponMessage(kind, text, removable) {
@@ -527,7 +536,7 @@ _________________________________________________________ -->
                 checkout.couponValue = Number(result.value) || 0;
                 checkout.discount = Number(result.discount) || 0;
                 $('#coupon-code').val(result.code);
-                couponMessage('success', result.message + ' You save $' + checkout.discount.toFixed(2) + '.', true);
+                couponMessage('success', result.message + ' You save ' + formatMoney(checkout.discount) + '.', true);
             } else {
                 clearAppliedCoupon();
                 checkout.coupon = "";
@@ -569,9 +578,11 @@ _________________________________________________________ -->
             renderSummary();
         });
 
+        // Messages carried over a reload (e.g. a quantity that is not in stock).
+        showFlash('#user-message');
         $.getJSON('/cart', {}, function (data) {
             if (data != null) {
-                var cartTotal = 0;
+                var cartTotal = 0, cartCents = 0;
                 var numItemsInCart = 0;
                 var orderPlaced = false;
                 var pending = $.grep(data, function (e) {
@@ -581,7 +592,11 @@ _________________________________________________________ -->
                     if (element != null && element.itemId != null && element.itemId != "null") {
                         $.getJSON('/catalogue/' + element.itemId, function (data) {
                             console.log(JSON.stringify(data));
-                            $('#cart-list').append(' <tr class="item" data-line-cents="' + (element.quantity * Math.round(data.price * 100)) + '">\
+                            // The unit price held in the cart (what orders charges, not today's catalogue price), in the
+                            // shopper's currency, converted once; lines and totals in whole cents.
+                            var unitCents = Currency.convertCents(Currency.toCents(element.unitPrice), shopRate(shopCurrency()));
+                            var lineCents = element.quantity * unitCents;
+                            var row = $(' <tr class="item" data-line-cents="' + lineCents + '">\
                                                 <input class="id" type="hidden" value="' + data.id + '">\
                                                 <td>\
                                                     <a href="#">\
@@ -594,14 +609,26 @@ _________________________________________________________ -->
                                                 <td id="' + element.itemId + '">\
                                                     <input type="number" min="1" value="' + element.quantity + '" class="form-control">\
                                                 </td>\
-                                                <td>$' + data.price.toFixed(2) + '</td>\
-                                                <td class="line-discount">$0.00</td>\
-                                                <td class="line-total">$' + (element.quantity * data.price).toFixed(2) + '</td>\
+                                                <td>' + formatMoney(unitCents / 100) + '</td>\
+                                                <td class="line-discount">' + formatMoney(0) + '</td>\
+                                                <td class="line-total">' + formatMoney(lineCents / 100) + '</td>\
                                                 <td>\
                                                     <a href="#" onclick="deleteFromCart(\'' + data.id + '\')"><i class="fa fa-trash-o"></i></a>\
                                                 </td>\
                                             </tr>');
-                            cartTotal = cartTotal + element.quantity * data.price;
+                            $('#cart-list').append(row);
+                            // The catalogue price has changed since the sock was put in the basket: the basket price applies.
+                            if (Currency.toCents(data.price) !== Currency.toCents(element.unitPrice)) {
+                                row.children('td').eq(3).append('<br>').append($('<small class="text-muted price-changed"></small>')
+                                    .text('now ' + catalogueMoney(data.price) + ' in the shop'));
+                            }
+                            // More in the basket than in stock: say so now rather than at checkout.
+                            if (!(data.count >= element.quantity)) {
+                                row.children('td').eq(2).append($('<small class="text-danger stock-warning"></small>')
+                                    .text(data.count > 0 ? 'Only ' + data.count + ' left' : 'Out of stock'));
+                            }
+                            cartCents = cartCents + lineCents;
+                            cartTotal = cartCents / 100;
                             console.log("Cur total: " + cartTotal);
                             numItemsInCart = numItemsInCart + element.quantity;
                         }).always(function () {
@@ -702,7 +729,7 @@ _________________________________________________________ -->
                                     </a>\
                                     <div class="text">\
                                         <h3><a href="detail.html?id=' + element.id + '">' + element.name + '</a></h3>\
-                                        <p class="price" data-price="' + Number(element.price) + '">$' + Number(element.price).toFixed(2) + '</p>\
+                                        <p class="price" data-price="' + Number(element.price) + '">' + catalogueMoney(element.price) + '</p>\
                                     </div>\
                                 </div>\
                             </div>'

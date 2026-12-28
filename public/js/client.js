@@ -97,7 +97,9 @@ function order() {
         type: "POST",
         async: false,
         contentType: "application/json; charset=utf-8",
-        data: JSON.stringify(coupon ? {"coupon": coupon} : {}),
+        // The total the basket showed (in the shopper's currency): orders refuses the order if it would charge more or less.
+        data: JSON.stringify($.extend(coupon ? {"coupon": coupon} : {},
+            window.shownOrderTotal != null ? {"expectedTotal": window.shownOrderTotal.toFixed(2)} : {})),
         success: function (data, textStatus, jqXHR) {
             if (jqXHR.status == 201) {
                 console.log("Order placed.");
@@ -108,10 +110,10 @@ function order() {
                 } catch (e) {}
                 var saved = memberSavingsOf(placed);
                 if (saved > 0) {
-                    $("#user-message .msg").text(" You saved " + formatMoney(saved) + " with Premium.");
+                    $("#user-message .msg").text(" You saved " + formatMoney(saved, placed.currency) + " with Premium.");
                 }
                 // The basket form then goes to the order history: carry the confirmation over to that page.
-                setFlash("Order placed." + (saved > 0 ? " You saved " + formatMoney(saved) + " with Premium." : ""));
+                setFlash("Order placed." + (saved > 0 ? " You saved " + formatMoney(saved, placed.currency) + " with Premium." : ""));
                 clearAppliedCoupon();
                 deleteCart();
                 success = true;
@@ -123,7 +125,9 @@ function order() {
             try {
                 message = JSON.parse(jqXHR.responseText).message || message;
             } catch (e) {}
-            if (jqXHR.status == 406) {
+            // 406: refused (out of stock, coupon, renewal); 429: too many attempts; 503: stock could not be checked,
+            // or the payment could not be confirmed (the order is then on hold).
+            if (jqXHR.status == 406 || jqXHR.status == 409 || jqXHR.status == 429 || jqXHR.status == 503) {
                 $("#user-message").html('<div class="alert alert-danger alert-dismissible" role="alert"><button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button> Error placing order. <span class="msg"></span></div>');
                 $("#user-message .msg").text(message);
             }
@@ -159,12 +163,71 @@ function describeCoupon(order) {
         return "";
     }
     var value = order.couponValue || 0;
-    var what = order.couponType === "PERCENTAGE" ? (+value.toFixed(2)) + "% off" : "$" + value.toFixed(2) + " off";
+    var what = order.couponType === "PERCENTAGE" ? (+value.toFixed(2)) + "% off" : formatMoney(value, order.currency) + " off";
     return order.couponCode + " (" + what + ")";
 }
 
-function formatMoney(amount) {
-    return "$" + (Number(amount) || 0).toFixed(2);
+// ---- Currencies ----
+// The shopper picks a currency (the "currency" cookie). Catalogue and cart prices are in US dollars and are converted
+// here with the rates the orders service prices orders with (window.SHOP_CURRENCIES, from /currencies.js), by the
+// same rule (Currency.convert), so the prices shown are the prices charged. Orders keep the currency they were
+// placed in: show their amounts with formatMoney(amount, order.currency).
+function shopCurrencies() {
+    return (window.SHOP_CURRENCIES && window.SHOP_CURRENCIES.currencies) || [{code: "USD", rate: "1"}];
+}
+
+function shopRate(code) {
+    var found = $.grep(shopCurrencies(), function (c) { return c.code === code; })[0];
+    return found ? found.rate : null;
+}
+
+function shopCurrency() {
+    var m = /(?:^|;\s*)currency=([A-Z]{3})(?:;|$)/.exec(document.cookie);
+    var code = m ? m[1] : "USD";
+    return shopRate(code) ? code : "USD";
+}
+
+// Remembers the shopper's currency (the server sets the cookie, and saves it with a logged-in customer's account so
+// it follows them to other devices). Returns a promise.
+function setShopCurrency(code) {
+    return $.ajax({url: "/currency", type: "POST", dataType: "json", contentType: "application/json; charset=utf-8",
+        data: JSON.stringify({currency: code})}).fail(function () {
+        document.cookie = "currency=" + encodeURIComponent(code) + "; path=/; max-age=31536000; SameSite=Lax";
+    });
+}
+
+// A catalogue price (US dollars) in the shopper's currency, as a number of the currency's units.
+function toShopCurrency(usd) {
+    return Currency.convert(usd, shopRate(shopCurrency()));
+}
+
+// Formats an amount in the given currency (default: the shopper's), e.g. "$12.50", "€11.50", "₹1,084.67".
+function formatMoney(amount, code) {
+    return Currency.format(amount, code || shopCurrency());
+}
+
+// A catalogue price (US dollars), converted and formatted in the shopper's currency.
+function catalogueMoney(usd) {
+    return formatMoney(toShopCurrency(usd));
+}
+
+// The currency picker in the top bar (topbar.html calls this once it is loaded). Changing it reloads the page.
+function renderCurrencySelect() {
+    var select = $('#currency-select').empty();
+    if (shopCurrencies().length < 2) {
+        select.closest('li').hide();
+        return;
+    }
+    $.each(shopCurrencies(), function (i, c) {
+        select.append($('<option></option>').val(c.code).text(Currency.symbol(c.code) + ' ' + c.code)
+            .attr('title', Currency.name(c.code)));
+    });
+    select.val(shopCurrency()).off('change').on('change', function () {
+        setShopCurrency($(this).val()).always(function () {
+            location.reload();
+        });
+    });
+    select.closest('li').show();
 }
 
 // ---- Premium membership ----
@@ -210,20 +273,23 @@ function allocateDiscount(lineCents, discountCents) {
 }
 
 // A one-time message shown on the next page (e.g. after placing an order).
-function setFlash(text) {
+function setFlash(text, kind) {
     try {
         window.sessionStorage.setItem("flash", text);
+        window.sessionStorage.setItem("flashKind", kind === "danger" ? "danger" : "success");
     } catch (e) {}
 }
 
 function showFlash(target) {
-    var text = null;
+    var text = null, kind = "success";
     try {
         text = window.sessionStorage.getItem("flash");
+        kind = window.sessionStorage.getItem("flashKind") === "danger" ? "danger" : "success";
         window.sessionStorage.removeItem("flash");
+        window.sessionStorage.removeItem("flashKind");
     } catch (e) {}
     if (text) {
-        $(target).empty().append($('<div class="alert alert-success alert-dismissible" role="alert"></div>')
+        $(target).empty().append($('<div class="alert alert-' + kind + ' alert-dismissible" role="alert"></div>')
             .append('<button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button> ')
             .append(document.createTextNode(text)));
     }
@@ -234,12 +300,12 @@ function describeMembershipEnd(m) {
         return "";
     }
     var date = new Date(m.expiresAt).toLocaleDateString();
-    return m.autoRenew ? "Renews on " + date + " for " + formatMoney(m.fee) + "." : "Ends on " + date + ".";
+    return m.autoRenew ? "Renews on " + date + " for " + formatMoney(m.fee, "USD") + "." : "Ends on " + date + ".";
 }
 
 // Savings recorded on a placed order: member discount plus the shipping that was not charged.
 function memberSavingsOf(order) {
-    if (!order || !order.member) {
+    if (!order || !order.member || order.status === "CANCELLED") {
         return 0;
     }
     return Math.round(((order.memberDiscount || 0) + (order.shippingWaived || 0)) * 100) / 100;
@@ -262,12 +328,13 @@ function membershipError(jqXHR) {
     return (jqXHR && jqXHR.responseJSON && jqXHR.responseJSON.message) || "Could not update your membership. Please try again.";
 }
 
-// Product prices: add the member price under every element with class "price" and a data-price attribute.
+// Product prices: add the member price under every element with class "price" and a data-price attribute (the
+// catalogue price, in US dollars). Both are shown in the shopper's currency.
 function showMemberPrices(root) {
     getMembership().done(function (m) {
         $(root || document).find('.price[data-price]').not('.member-priced').each(function () {
             var el = $(this).addClass('member-priced');
-            var price = Number(el.attr('data-price'));
+            var price = toShopCurrency(Number(el.attr('data-price')));
             var memberPrice = formatMoney(memberPriceOf(price, m.discountPercent));
             if (m.member) {
                 el.empty()
@@ -292,7 +359,7 @@ function showMembershipStatus() {
         if (m.member) {
             link.append('<span class="label label-warning"><i class="fa fa-star"></i> Premium member</span>');
             if (m.savings > 0) {
-                link.append($('<span></span>').text(' saved ' + formatMoney(m.savings)));
+                link.append($('<span></span>').text(' saved ' + formatMoney(m.savings, "USD")));
             }
         } else {
             link.append('<i class="fa fa-star-o"></i> ')
@@ -330,8 +397,55 @@ function addToCart(id) {
         },
         error: function (jqXHR, textStatus, errorThrown) {
             console.error('Could not add item: ' + id + ', due to: ' + textStatus + ' | ' + errorThrown);
+            if (jqXHR.status == 409) {
+                var message = "This item is out of stock.";
+                try {
+                    message = JSON.parse(jqXHR.responseText).message || message;
+                } catch (e) {}
+                alert(message);
+            }
         }
     });
+}
+
+// Stock shown to shoppers: "Out of stock", "Only N left" (a few left) or "In stock".
+var LOW_STOCK = 5;
+
+function stockLabel(count) {
+    if (!(count > 0)) {
+        return $('<span class="label label-danger stock-label">Out of stock</span>');
+    }
+    if (count <= LOW_STOCK) {
+        return $('<span class="label label-warning stock-label"></span>').text('Only ' + count + ' left');
+    }
+    return $('<span class="label label-success stock-label">In stock</span>');
+}
+
+function orderStatusLabel(order) {
+    if (order && order.status === "CANCELLED") {
+        return $('<span class="label label-default">Cancelled</span>');
+    }
+    if (order && order.status === "PAYMENT_UNCONFIRMED") {
+        return $('<span class="label label-warning">Payment pending</span>');
+    }
+    if (isSentForShipping(order)) {
+        return $('<span class="label label-primary">Sent for shipping</span>');
+    }
+    return $('<span class="label label-success">Placed</span>');
+}
+
+// Handed to the shipping service (after the cancellation window, or at placement for older orders).
+function isSentForShipping(order) {
+    return !!order && (!!order.shipmentRequestedAt || !!order.shipment);
+}
+
+function isCancellable(order) {
+    return !!order && (order.status === "PLACED" || !order.status) && !!order.cancellableUntil
+        && new Date(order.cancellableUntil).getTime() > Date.now() && !isSentForShipping(order);
+}
+
+function cancelOrder(id) {
+    return $.ajax({url: "/orders/" + id + "/cancel", type: "POST", dataType: "json"});
 }
 
 // function update To Cart(itemId, quantity, callback)
@@ -349,6 +463,14 @@ function updateToCart(id, quantity, next) {
         },
         error: function (jqXHR, textStatus, errorThrown) {
             console.error('Could not update item: ' + id + ', due to: ' + textStatus + ' | ' + errorThrown);
+            if (jqXHR.status == 409 || jqXHR.status == 400) {
+                // The basket page reloads after updating: show why this quantity was not changed.
+                var message = "That quantity is not available.";
+                try {
+                    message = JSON.parse(jqXHR.responseText).message || message;
+                } catch (e) {}
+                setFlash(message + " Your basket was not changed for that item.", "danger");
+            }
             next();
         }
     });

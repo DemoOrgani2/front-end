@@ -162,6 +162,8 @@ _________________________________________________________ -->
 <script src="js/jquery-1.11.0.min.js"></script>
 <script src="js/bootstrap.min.js"></script>
 <script src="js/js.cookie.js"></script>
+<script src="/currencies.js"></script>
+<script src="js/currency.js"></script>
 <script src="js/client.js"></script>
 <script src="js/jquery.cookie.js"></script>
 <script src="js/waypoints.min.js"></script>
@@ -208,7 +210,7 @@ _________________________________________________________ -->
                             </a>\
                             <div class="text">\
                                 <h3><a href="detail.html?id=' + element.id + '">' + element.name + '</a></h3>\
-                                <p class="price" data-price="' + Number(element.price) + '">$' + Number(element.price).toFixed(2) + '</p>\
+                                <p class="price" data-price="' + Number(element.price) + '">' + catalogueMoney(element.price) + '</p>\
                             </div>\
                         </div>\
                     </div>'

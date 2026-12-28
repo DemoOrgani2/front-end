@@ -111,14 +111,14 @@ _________________________________________________________ -->
                             <h4>Benefits</h4>
                             <ul>
                                 <li><strong id="benefit-discount">10% off</strong> every item, on every order</li>
-                                <li><strong>Free shipping</strong> on every order (normally <span id="benefit-shipping">$4.99</span>)</li>
+                                <li><strong>Free shipping</strong> on every order (normally <span id="benefit-shipping"></span>)</li>
                                 <li>Coupons still work on top of your member price</li>
                             </ul>
-                            <p><strong id="plan-price">$9.99</strong> a year, renewed automatically until you cancel.</p>
+                            <p><strong id="plan-price"></strong> a year, renewed automatically until you cancel.</p>
                         </div>
                         <div class="col-sm-6" id="membership-savings" style="display: none;">
                             <h4>Your savings</h4>
-                            <p class="lead text-success"><strong id="savings-total">$0.00</strong></p>
+                            <p class="lead text-success"><strong id="savings-total"></strong></p>
                             <p class="text-muted" id="savings-orders"></p>
                             <p class="text-muted" id="savings-fees"></p>
                         </div>
@@ -155,6 +155,8 @@ _________________________________________________________ -->
 <script src="js/owl.carousel.min.js"></script>
 <script src="js/front.js"></script>
 <script src="js/jquery.query-object.js"></script>
+<script src="/currencies.js"></script>
+<script src="js/currency.js"></script>
 <script src="js/client.js"></script>
 <script>
 
@@ -198,8 +200,13 @@ _________________________________________________________ -->
 
     function renderMembership(m) {
         $('#benefit-discount').text(m.discountPercent + '% off');
-        $('#benefit-shipping').text(formatMoney(m.standardShipping));
-        $('#plan-price').text(formatMoney(m.fee));
+        // Shipping is shown in the shopper's currency (it is charged with each order); the fee and savings stay in
+        // US dollars, the currency the fee is charged in.
+        $('#benefit-shipping').text(catalogueMoney(m.standardShipping));
+        $('#plan-price').text(formatMoney(m.fee, 'USD'));
+        if (shopCurrency() !== 'USD') {
+            $('#plan-price').after($('<small class="text-muted"></small>').text(' (charged in US dollars)'));
+        }
         var actions = $('#membership-actions').empty();
         var status = $('#membership-status').empty();
         if (!m.loggedIn) {
@@ -210,7 +217,7 @@ _________________________________________________________ -->
         }
         var join = function (label) {
             return actionButton('membership-join', 'warning btn-lg', label,
-                'Join Premium for ' + formatMoney(m.fee) + ' a year? Your saved card will be charged now and each year until you cancel.',
+                'Join Premium for ' + formatMoney(m.fee, 'USD') + ' a year? Your saved card will be charged now and each year until you cancel.',
                 joinPremium, function () {
                     membershipMessage('success', 'Welcome to Premium! Member prices and free shipping apply from your next order.');
                 });
@@ -223,7 +230,7 @@ _________________________________________________________ -->
                     + 'payment and are checking it: you will not be charged again until then.'));
             } else if (m.renewalDue) {
                 status.append(document.createTextNode('Your year ended on ' + date(m.expiresAt) + '. It renews when you '
-                    + 'place your next order (' + formatMoney(m.fee) + '), unless you cancel.'));
+                    + 'place your next order (' + formatMoney(m.fee, 'USD') + '), unless you cancel.'));
                 actions.append(actionButton('membership-cancel', 'default', 'Cancel membership',
                     'Cancel Premium? Your next order will be at regular prices and you will not be charged for Premium.',
                     cancelPremium, function () {
@@ -252,15 +259,15 @@ _________________________________________________________ -->
             } else {
                 status.text('You are not a Premium member yet.');
             }
-            actions.append(join('Join Premium for ' + formatMoney(m.fee) + ' a year'));
+            actions.append(join('Join Premium for ' + formatMoney(m.fee, 'USD') + ' a year'));
         }
         if (m.memberOrders > 0 || m.member) {
-            $('#savings-total').text(formatMoney(m.savings));
+            $('#savings-total').text(formatMoney(m.savings, 'USD'));
             $('#savings-orders').text(m.memberOrders === 1 ? 'Saved on 1 order placed as a member.'
                 : 'Saved on ' + m.memberOrders + ' orders placed as a member.');
             var net = Math.round((m.savings - m.totalPaid) * 100) / 100;
-            $('#savings-fees').text('Membership fees paid: ' + formatMoney(m.totalPaid) + ' (' +
-                (net >= 0 ? 'net saving ' + formatMoney(net) : formatMoney(-net) + ' more than saved so far') + ').');
+            $('#savings-fees').text('Membership fees paid: ' + formatMoney(m.totalPaid, 'USD') + ' (' +
+                (net >= 0 ? 'net saving ' + formatMoney(net, 'USD') : formatMoney(-net, 'USD') + ' more than saved so far') + ').');
             $('#membership-savings').show();
         } else {
             $('#membership-savings').hide();

@@ -108,6 +108,11 @@ _________________________________________________________ -->
 
                     <p class="lead">Order was placed on
                         <strong id="orderDate"></strong> and is currently <strong id="orderStatus"></strong>.</p>
+                    <div id="orderCancelled" class="alert alert-info" style="display: none;"></div>
+                    <div id="orderCancelError" class="alert alert-danger" style="display: none;"></div>
+                    <p id="orderCancelBox" style="display: none;">
+                        <button id="orderCancel" type="button" class="btn btn-default"><i class="fa fa-times"></i> Cancel order</button>
+                    </p>
                     <p class="text-muted">If you have any questions, please feel
                         free to <a href="#">contact us</a>, our
                         customer service center is working for you 24/7.</p>
@@ -162,6 +167,7 @@ _________________________________________________________ -->
                     </div>
                     <!-- /.table-responsive -->
                     <div id="orderPremiumSavings" class="alert alert-warning" style="display: none;"></div>
+                    <p id="orderCurrencyNote" class="text-muted" style="display: none;"></p>
 
                     <div class="row addresses">
                         <div class="col-md-6">
@@ -200,6 +206,8 @@ _________________________________________________________ -->
 <script src="js/owl.carousel.min.js"></script>
 <script src="js/front.js"></script>
 <script src="js/jquery.query-object.js"></script>
+<script src="/currencies.js"></script>
+<script src="js/currency.js"></script>
 <script src="js/client.js"></script>
 <script>
 
@@ -225,6 +233,10 @@ _________________________________________________________ -->
             var split = selfRef.split("/");
             var id = split[split.length - 1];
             var order = data;
+            // Every amount of an order is in the currency it was placed in, whatever the shopper has chosen now.
+            var money = function (amount) {
+                return formatMoney(amount, order.currency);
+            };
             // Orders placed before coupons existed have no subtotal/shipping stored: derive them.
             var itemsSubtotal = 0;
             $.each(order.items, function (index, item) {
@@ -234,35 +246,85 @@ _________________________________________________________ -->
             var subtotal = hasBreakdown ? order.subtotal : itemsSubtotal;
             var discount = order.discount || 0;
             var shipping = hasBreakdown ? order.shipping : 4.99;
-            $('#orderSubtotal').text('$' + subtotal.toFixed(2));
-            $('#orderShipping').text('$' + shipping.toFixed(2));
+            $('#orderSubtotal').text(money(subtotal));
+            $('#orderShipping').text(money(shipping));
             if (order.member) {
                 // Placed as a Premium member: show the member discount and the shipping that was waived.
                 var memberDiscount = order.memberDiscount || 0;
                 if (subtotal > 0) {
                     $('#orderMemberPercent').text(Math.round(memberDiscount / subtotal * 100) + '% off');
                 }
-                $('#orderMemberDiscount').text('-' + formatMoney(memberDiscount));
+                $('#orderMemberDiscount').text('-' + money(memberDiscount));
                 $('#orderMemberRow').show();
                 if (order.shippingWaived > 0) {
                     $('#orderShipping').empty()
-                        .append($('<del class="text-muted"></del>').text(formatMoney(order.shippingWaived)))
+                        .append($('<del class="text-muted"></del>').text(money(order.shippingWaived)))
                         .append(' Free');
                 }
                 $('#orderPremiumSavings').empty().append('<i class="fa fa-star"></i> ')
-                    .append(document.createTextNode('You saved ' + formatMoney(memberSavingsOf(order)) + ' on this order with Premium.'))
+                    .append(document.createTextNode('You saved ' + money(memberSavingsOf(order)) + ' on this order with Premium.'))
                     .show();
             }
             if (order.couponCode) {
                 $('#orderDiscountCode').text(describeCoupon(order));
-                $('#orderDiscount').text('-$' + discount.toFixed(2));
+                $('#orderDiscount').text('-' + money(discount));
                 $('#orderDiscountRow').show();
             }
             // The amount actually charged, as recorded when the order was placed.
-            $('#orderTotal').text('$' + order.total.toFixed(2));
+            $('#orderTotal').text(money(order.total));
+            if (order.currency && order.currency !== 'USD') {
+                $('#orderCurrencyNote').text('Prices in ' + Currency.name(order.currency) + ' (' + order.currency
+                    + '), as charged. Rate used: ' + order.exchangeRate + ' ' + order.currency + ' per US dollar.').show();
+            }
             $('#orderNumber').text(id);
             $('#orderDate').text(order.date.split(".")[0].replace("T", " "));
-            $('#orderStatus').text("shipped");
+            var when = function (d) {
+                return String(d).split(".")[0].replace("T", " ");
+            };
+            var showCancelled = function (o) {
+                $('#orderStatus').text("cancelled");
+                $('#orderCancelBox').hide();
+                $('#orderPremiumSavings').hide();
+                var refund = !(o.refundDue > 0) ? ' Nothing was charged.'
+                    : o.refundedAt ? ' A refund of ' + money(o.refundDue) + ' was issued to your card on ' + when(o.refundedAt) + '.'
+                    : o.refundState === 'PENDING' ? ' A refund of ' + money(o.refundDue) + ' to your card is being processed.'
+                    : ' A refund of ' + money(o.refundDue) + ' is due to you: we will be in touch to arrange it.';
+                $('#orderCancelled').text('This order was cancelled' + (o.cancelledAt ? ' on ' + when(o.cancelledAt) : '') +
+                    '.' + refund).show();
+            };
+            if (order.status === "CANCELLED") {
+                showCancelled(order);
+            } else if (order.status === "PAYMENT_UNCONFIRMED") {
+                $('#orderStatus').text("waiting for payment confirmation");
+                $('#orderCancelled').text('We could not confirm your payment when this order was placed. It is on hold ' +
+                    'until we have checked with the payment provider; it will then be shipped, or cancelled with nothing charged.').show();
+            } else if (isSentForShipping(order)) {
+                $('#orderStatus').text("sent for shipping");
+            } else if (!isCancellable(order)) {
+                $('#orderStatus').text("placed");
+            } else {
+                $('#orderStatus').text("placed");
+                $('#orderCancelBox').show().append($('<small class="text-muted"></small>')
+                    .text(' It will be sent for shipping after ' + new Date(order.shipAfter || order.cancellableUntil).toLocaleString()
+                        + '; you can cancel until then.'));
+                $('#orderCancel').off('click').on('click', function () {
+                    if (!confirm('Cancel this order? It will not be shipped, and ' + money(order.total) + ' will be refunded to your card.')) {
+                        return;
+                    }
+                    var button = $(this).prop('disabled', true);
+                    $('#orderCancelError').hide();
+                    cancelOrder(id).done(function (result) {
+                        showCancelled(result);
+                    }).fail(function (jqXHR) {
+                        var message = 'The order could not be cancelled.';
+                        try {
+                            message = JSON.parse(jqXHR.responseText).message || message;
+                        } catch (e) {}
+                        $('#orderCancelError').text(message).show();
+                        button.prop('disabled', false);
+                    });
+                });
+            }
             // Each item's share of the member discount (shares add up exactly to the order's member discount).
             var lineCents = $.map(order.items, function (item) { return item.quantity * Math.round(item.unitPrice * 100); });
             var memberShares = order.member ? allocateDiscount(lineCents, Math.round((order.memberDiscount || 0) * 100))
@@ -280,9 +342,9 @@ _________________________________________________________ -->
                                                     <a href="#">' + product.name + '</a>\
                                                 </td>\
                                                 <td>' + item.quantity + '</td>\
-                                                <td>$' + item.unitPrice.toFixed(2) + '</td>\
-                                                <td>' + (memberShares[index] ? '-' + formatMoney(memberShares[index] / 100) : '$0.00') + '</td>\
-                                                <td>' + formatMoney((lineCents[index] - memberShares[index]) / 100) + '</td>\
+                                                <td>' + money(item.unitPrice) + '</td>\
+                                                <td>' + (memberShares[index] ? '-' + money(memberShares[index] / 100) : money(0)) + '</td>\
+                                                <td>' + money((lineCents[index] - memberShares[index]) / 100) + '</td>\
                                             </tr>');
                 });
             });

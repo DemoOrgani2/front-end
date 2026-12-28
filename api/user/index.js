@@ -1,7 +1,7 @@
 (function() {
     'use strict';
 
-    var async = require("async"), express = require("express"), request = require("request"), endpoints = require("../endpoints"), helpers = require("../../helpers"), app = express(), cookie_name = "logged_in"
+    var async = require("async"), express = require("express"), request = require("request"), endpoints = require("../endpoints"), helpers = require("../../helpers"), currencies = require("../currencies"), app = express(), cookie_name = "logged_in"
 
 
     app.get("/customers/:id", function(req, res, next) {
@@ -301,12 +301,18 @@
                     res.end();
                     return;
                 }
-                res.status(200);
-                res.cookie(cookie_name, req.session.id, {
-                    maxAge: 3600000
-                }).send('Cookie is set');
-                console.log("Sent cookies.");
-                res.end();
+                // The currency saved with the account (on another device, say) applies from now on.
+                currencies.savedFor(custId, function (currency) {
+                    if (currency) {
+                        res.cookie("currency", currency, currencies.cookieOptions);
+                    }
+                    res.status(200);
+                    res.cookie(cookie_name, req.session.id, {
+                        maxAge: 3600000
+                    }).send('Cookie is set');
+                    console.log("Sent cookies.");
+                    res.end();
+                });
                 return;
             });
     });

@@ -7,6 +7,10 @@
     , endpoints = require("../endpoints")
     , helpers   = require("../../helpers")
     , tooManyCouponAttempts = require("../coupon-limit")
+    , tooManyOrderAttempts = require("../order-limit")
+    , customerOrderView = require("./view")
+    , currencies = require("../currencies")
+    , Currency = require("../../public/js/currency.js")
     , app       = express()
 
   app.get("/orders", function (req, res, next) {
@@ -24,12 +28,11 @@
             if (error) {
               return callback(error);
             }
-            console.log("Received response: " + JSON.stringify(body));
             if (response.statusCode == 404) {
               console.log("No orders found for user: " + custId);
               return callback(null, []);
             }
-            callback(null, JSON.parse(body)._embedded.customerOrders);
+            callback(null, (JSON.parse(body)._embedded.customerOrders || []).map(customerOrderView));
           });
         }
     ],
@@ -67,7 +70,59 @@
         return helpers.respondStatusBody(res, 404, JSON.stringify({message: "Order not found."}));
       }
       res.setHeader("Content-Type", "application/json");
-      helpers.respondStatusBody(res, 200, JSON.stringify(order));
+      helpers.respondStatusBody(res, 200, JSON.stringify(customerOrderView(order)));
+    });
+  });
+
+  // Cancel one of the logged-in customer's orders: orders puts its stock back. The customer id comes from the
+  // session; orders checks the order is theirs and only accepts the call with the internal token.
+  var INTERNAL_TOKEN = process.env.INTERNAL_API_TOKEN || "";
+  app.post("/orders/:id/cancel", function (req, res, next) {
+    var id = req.params.id;
+    res.setHeader("Content-Type", "application/json");
+    if (!ORDER_ID.test(id) || req.originalUrl.split("?")[0] !== "/orders/" + id + "/cancel") {
+      return helpers.respondStatusBody(res, 404, JSON.stringify({message: "Order not found."}));
+    }
+    var custId = req.session.customerId;
+    if (!req.cookies.logged_in || !custId) {
+      return helpers.respondStatusBody(res, 401, JSON.stringify({message: "Log in to cancel an order."}));
+    }
+    // Same rule as placing an order: only from the shop's own scripts, never a cross-site form.
+    if (req.get("X-Requested-With") !== "XMLHttpRequest") {
+      return helpers.respondStatusBody(res, 403, JSON.stringify({message: "Request not allowed."}));
+    }
+    if (!INTERNAL_TOKEN) {
+      return helpers.respondStatusBody(res, 503, JSON.stringify({message: "Orders cannot be cancelled right now."}));
+    }
+    request({
+      uri: endpoints.ordersUrl + "/orders/" + id + "/cancel?customerId=" + encodeURIComponent(custId),
+      method: "POST",
+      json: true,
+      headers: {"X-Internal-Token": INTERNAL_TOKEN}
+    }, function (error, response, body) {
+      if (error) {
+        return next(error);
+      }
+      if (response.statusCode >= 400) {
+        // Only orders' own refusals (409: already cancelled, too late, payment on hold) are passed on; anything
+        // else gets a fixed message, so internal error text never reaches the browser.
+        if (response.statusCode === 409 && body && typeof body.message === "string") {
+          return helpers.respondStatusBody(res, 409, JSON.stringify({message: body.message}));
+        }
+        if (response.statusCode === 404) {
+          return helpers.respondStatusBody(res, 404, JSON.stringify({message: "Order not found."}));
+        }
+        console.log("Cancel of order " + id + " failed with status " + response.statusCode);
+        return helpers.respondStatusBody(res, 502, JSON.stringify({message: "The order could not be cancelled right now. Please try again later."}));
+      }
+      helpers.respondStatusBody(res, 200, JSON.stringify({
+        status: body.status,
+        // orders sends a timestamp here; the order pages read the same ISO form as in GET /orders/{id}
+        cancelledAt: typeof body.cancelledAt === "number" ? new Date(body.cancelledAt).toISOString() : body.cancelledAt,
+        refundDue: body.refundDue,
+        refundState: body.refundState,
+        refundedAt: typeof body.refundedAt === "number" ? new Date(body.refundedAt).toISOString() : body.refundedAt
+      }));
     });
   });
 
@@ -94,11 +149,30 @@
     if (coupon.length > 32) {
       return helpers.respondStatusBody(res, 406, JSON.stringify({message: "Coupon code is too long."}));
     }
+    if (tooManyOrderAttempts(req, custId)) {
+      return helpers.respondStatusBody(res, 429, JSON.stringify({message: "Too many order attempts. Please wait a few minutes."}));
+    }
     // Orders with a coupon count towards the same limit as coupon previews.
     if (coupon && tooManyCouponAttempts(req, custId)) {
       return helpers.respondStatusBody(res, 429, JSON.stringify({message: "Too many coupon attempts. Please wait a few minutes."}));
     }
+    // The total the basket showed: orders refuses the order if it would charge anything else.
+    var expectedTotal = req.body && req.body.expectedTotal;
+    if (expectedTotal !== undefined && expectedTotal !== null) {
+      expectedTotal = String(expectedTotal);
+      if (!/^\d{1,9}(\.\d{1,2})?$/.test(expectedTotal)) {
+        return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Invalid order total."}));
+      }
+    } else {
+      expectedTotal = null;
+    }
 
+    currencies.load(function (config) {
+    // Priced and charged in the shopper's currency (the "currency" cookie), never one that is not offered.
+    var currency = currencies.chosen(req, config);
+    if (!currency) {
+      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "That currency is not available. Please choose another and check your basket."}));
+    }
     async.waterfall([
         function (callback) {
           request(endpoints.customersUrl + "/" + custId, function (error, response, body) {
@@ -119,6 +193,10 @@
             };
             if (coupon) {
               order.coupon = coupon;
+            }
+            order.currency = currency;
+            if (expectedTotal !== null) {
+              order.expectedTotal = expectedTotal;
             }
             callback(null, order, addressLink, cardLink);
           });
@@ -182,7 +260,7 @@
               var message = (body && typeof body.message === "string") ? body.message : "Unable to place the order.";
               return callback(null, response.statusCode, {message: message});
             }
-            callback(null, response.statusCode, body);
+            callback(null, response.statusCode, customerOrderView(body));
           });
         }
     ],
@@ -191,6 +269,7 @@
         return next(err);
       }
       helpers.respondStatusBody(res, status, JSON.stringify(result));
+    });
     });
   });
 
@@ -213,6 +292,12 @@
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(code)) {
       return couponReply(res, 200, {valid: false, discount: 0, message: "Coupon code is not valid."});
     }
+    currencies.load(function (config) {
+    var currency = currencies.chosen(req, config);
+    if (!currency) {
+      return couponReply(res, 400, {valid: false, discount: 0, message: "That currency is not available."});
+    }
+    var rate = currencies.rateOf(config, currency);
     async.waterfall([
         function (callback) {
           request(endpoints.cartsUrl + "/" + custId + "/items", function (error, response, body) {
@@ -225,15 +310,16 @@
             } catch (e) {
               return callback(new Error("Could not read cart."));
             }
+            // In the shopper's currency, each unit price converted once, exactly as orders prices the order.
             var cents = items.reduce(function (sum, item) {
-              return sum + Math.round(item.unitPrice * 100) * item.quantity;
+              return sum + Currency.convertCents(Currency.toCents(item.unitPrice), rate) * item.quantity;
             }, 0);
             callback(null, (cents / 100).toFixed(2));
           });
         },
         function (subtotal, callback) {
           var url = endpoints.ordersUrl + "/coupons/" + encodeURIComponent(code) + "/validate?subtotal=" + subtotal
-              + "&customerId=" + encodeURIComponent(custId);
+              + "&customerId=" + encodeURIComponent(custId) + "&currency=" + encodeURIComponent(currency);
           request(url, function (error, response, body) {
             if (error) {
               return callback(error);
@@ -254,8 +340,9 @@
       couponReply(res, 200, {
         code: result.code, valid: result.valid, type: result.type, value: result.value,
         subtotal: result.subtotal, discount: result.discount, memberDiscount: result.memberDiscount,
-        message: result.message
+        currency: result.currency || currency, message: result.message
       });
+    });
     });
   });
 
