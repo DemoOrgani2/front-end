@@ -13,6 +13,30 @@
     , Currency = require("../../public/js/currency.js")
     , app       = express()
 
+  // Buy now: one sock bought on its own, without the cart (which is left exactly as it is).
+  var MAX_PER_ITEM = parseInt(process.env.ORDER_MAX_QUANTITY_PER_ITEM, 10) || 20;
+  var SOCK_ID = /^[A-Za-z0-9-]{1,40}$/;
+  // Coupon preview for a buy-now sock the catalogue does not have (or has no price for).
+  var SOCK_UNAVAILABLE = new Error("Sock not available");
+
+  // {itemId, quantity} if the request names a valid buy-now line, null if it names none, or an error message.
+  function buyNowLine(itemId, quantity) {
+    if (itemId === undefined || itemId === null || itemId === "") {
+      return null;
+    }
+    if (typeof itemId !== "string" || !SOCK_ID.test(itemId)) {
+      return {error: "That sock is not available."};
+    }
+    var q = Number(quantity);
+    if (!(Math.floor(q) === q && q >= 1)) {
+      return {error: "Please choose a quantity of at least 1."};
+    }
+    if (q > MAX_PER_ITEM) {
+      return {error: "You can order at most " + MAX_PER_ITEM + " of each sock."};
+    }
+    return {itemId: itemId, quantity: q};
+  }
+
   app.get("/orders", function (req, res, next) {
     console.log("Request received with body: " + JSON.stringify(req.body));
     var logged_in = req.cookies.logged_in;
@@ -136,7 +160,10 @@
         cancelledAt: typeof body.cancelledAt === "number" ? new Date(body.cancelledAt).toISOString() : body.cancelledAt,
         refundDue: body.refundDue,
         refundState: body.refundState,
-        refundedAt: typeof body.refundedAt === "number" ? new Date(body.refundedAt).toISOString() : body.refundedAt
+        refundedAt: typeof body.refundedAt === "number" ? new Date(body.refundedAt).toISOString() : body.refundedAt,
+        // The order page redraws its progress from these.
+        trackingStatus: body.trackingStatus,
+        tracking: customerOrderView(body).tracking
       }));
     });
   });
@@ -160,6 +187,14 @@
     }
 
     var custId = req.session.customerId;
+    var buyNowBody = req.body && req.body.buyNow;
+    var buyNow = buyNowBody ? buyNowLine(buyNowBody.itemId, buyNowBody.quantity) : null;
+    if (buyNowBody && (!buyNow || buyNow.error)) {
+      return helpers.respondStatusBody(res, 406, JSON.stringify({message: (buyNow && buyNow.error) || "That sock is not available."}));
+    }
+    // What the shopper is told to check if the order is refused: the basket, or the buy-now order page.
+    var checkYour = buyNow ? "order" : "basket";
+    var currencyGone = "Your currency is no longer available, so prices are now in US dollars. Your order was not placed: please check your " + checkYour + ".";
     var coupon = (req.body && typeof req.body.coupon === "string") ? req.body.coupon.trim() : "";
     if (coupon.length > 32) {
       return helpers.respondStatusBody(res, 406, JSON.stringify({message: "Coupon code is too long."}));
@@ -175,7 +210,7 @@
     // Required: an order is only ever charged at a total the shopper was shown.
     var expectedTotal = req.body && req.body.expectedTotal;
     if (expectedTotal === undefined || expectedTotal === null) {
-      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Please reload your basket and try again."}));
+      return helpers.respondStatusBody(res, 400, JSON.stringify({message: "Please reload your " + checkYour + " and try again."}));
     }
     expectedTotal = String(expectedTotal);
     if (!/^\d{1,9}(\.\d{1,2})?$/.test(expectedTotal)) {
@@ -193,7 +228,7 @@
     if (!currency) {
       // The chosen currency was withdrawn: back to US dollars, and the shopper re-checks the basket in them.
       currencies.resetCookie(res);
-      return helpers.respondStatusBody(res, 409, JSON.stringify({message: "Your currency is no longer available, so prices are now in US dollars. Your order was not placed: please check your basket."}));
+      return helpers.respondStatusBody(res, 409, JSON.stringify({message: currencyGone}));
     }
     async.waterfall([
         function (callback) {
@@ -210,9 +245,14 @@
             var order = {
               "customer": customerlink,
               "address": null,
-              "card": null,
-              "items": endpoints.cartsUrl + "/" + custId + "/items"
+              "card": null
             };
+            if (buyNow) {
+              // Orders prices the one sock from the catalogue; the cart is not read or changed.
+              order.buyNow = {itemId: buyNow.itemId, quantity: buyNow.quantity};
+            } else {
+              order.items = endpoints.cartsUrl + "/" + custId + "/items";
+            }
             if (coupon) {
               order.coupon = coupon;
             }
@@ -287,7 +327,7 @@
                 // Withdrawn moments ago (before the shop's copy of the rates caught up): back to US dollars now.
                 currencies.resetCookie(res);
                 currencies.invalidate();
-                return callback(null, 409, {message: "Your currency is no longer available, so prices are now in US dollars. Your order was not placed: please check your basket."});
+                return callback(null, 409, {message: currencyGone});
               }
               return callback(null, response.statusCode, {message: message});
             }
@@ -306,6 +346,8 @@
 
   // Preview a coupon against the current cart. The subtotal is computed here from the carts service
   // (the same source the orders service prices from), never taken from the browser.
+  // With ?buyNow=<sock id>&quantity=<n>: against that one sock at its catalogue price instead (as orders prices a
+  // buy-now order).
   function couponReply(res, status, body) {
     res.setHeader("Content-Type", "application/json");
     helpers.respondStatusBody(res, status, JSON.stringify(body));
@@ -330,8 +372,34 @@
       return couponReply(res, 409, {valid: false, discount: 0, message: "Your currency is no longer available, so prices are now in US dollars. Please reload the page."});
     }
     var rate = currencies.rateOf(config, currency);
+    var buyNow = buyNowLine(req.query.buyNow, req.query.quantity);
+    if (buyNow && buyNow.error) {
+      return couponReply(res, 200, {valid: false, discount: 0, message: buyNow.error});
+    }
     async.waterfall([
         function (callback) {
+          if (buyNow) {
+            return request(endpoints.catalogueUrl + "/catalogue/" + encodeURIComponent(buyNow.itemId), function (error, response, body) {
+              if (error) {
+                return callback(error);
+              }
+              if (response.statusCode === 404) {
+                return callback(SOCK_UNAVAILABLE);
+              }
+              var sock = null;
+              try {
+                sock = response.statusCode === 200 ? JSON.parse(body) : null;
+              } catch (e) {}
+              if (sock && sock.id === buyNow.itemId && !(Number(sock.price) > 0)) {
+                return callback(SOCK_UNAVAILABLE);
+              }
+              if (!sock || sock.id !== buyNow.itemId) {
+                return callback(new Error("Could not price sock " + buyNow.itemId));
+              }
+              var cents = Currency.convertCents(Currency.toCents(sock.price), rate) * buyNow.quantity;
+              callback(null, (cents / 100).toFixed(2));
+            });
+          }
           request(endpoints.cartsUrl + "/" + custId + "/items", function (error, response, body) {
             if (error) {
               return callback(error);
@@ -361,6 +429,9 @@
         }
     ],
     function (err, status, body) {
+      if (err === SOCK_UNAVAILABLE) {
+        return couponReply(res, 200, {valid: false, discount: 0, message: "That sock is not available."});
+      }
       var result = null;
       try {
         result = (!err && status === 200) ? JSON.parse(body) : null;

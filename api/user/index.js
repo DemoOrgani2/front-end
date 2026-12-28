@@ -237,8 +237,9 @@
                 }
                 console.log("set cookie" + custId);
                 res.status(200);
-                res.cookie(cookie_name, req.session.id, {
-                    maxAge: 3600000
+                res.cookie(cookie_name, "1", { // only says "logged in": never the session id, which scripts could read
+                    maxAge: 3600000,
+                    sameSite: "lax" // read by the shop's scripts, so not httpOnly; not sent from other sites
                 }).send({id: custId});
                 console.log("Sent cookies.");
                 res.end();
@@ -307,8 +308,9 @@
                         res.cookie("currency", currency, currencies.cookieOptions);
                     }
                     res.status(200);
-                    res.cookie(cookie_name, req.session.id, {
-                        maxAge: 3600000
+                    res.cookie(cookie_name, "1", { // only says "logged in": never the session id, which scripts could read
+                        maxAge: 3600000,
+                        sameSite: "lax" // read by the shop's scripts, so not httpOnly; not sent from other sites
                     }).send('Cookie is set');
                     console.log("Sent cookies.");
                     res.end();

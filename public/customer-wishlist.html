@@ -642,6 +642,11 @@ _________________________________________________________ -->
                                 b.prop('disabled', false);
                             });
                         })).append(' ');
+                    // Check out this sock now (the chosen quantity), leaving the basket and the wishlist as they are.
+                    actions.append($('<button type="button" class="btn btn-success btn-sm buy-now"><i class="fa fa-bolt"></i> Buy now</button>')
+                        .prop('disabled', !(w.count > 0)).click(function () {
+                            buyNow(w.itemId, Math.max(1, Math.min(Number(qty.val()) || 1, 20)));
+                        })).append(' ');
                 }
                 actions.append($('<button type="button" class="btn btn-default btn-sm remove-from-wishlist"><i class="fa fa-trash-o"></i> Remove</button>')
                     .click(function () {

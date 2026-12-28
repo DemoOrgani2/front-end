@@ -98,6 +98,8 @@
                                 <a id="buttonCart" class="btn btn-primary"><i
                                         class="fa fa-shopping-cart"></i> Add to
                                     cart</a>
+                                <a id="buttonBuyNow" class="btn btn-success" title="Check out this sock now: your basket is not changed"><i
+                                        class="fa fa-bolt"></i> Buy now</a>
                                 <a id="buttonWishlist" class="btn btn-default"><i
                                         class="fa fa-heart-o"></i> Save to wishlist</a>
                             </p>
@@ -213,7 +215,11 @@ _________________________________________________________ -->
             showWishlistButton(data.id);
             if (data.count > 0) {
                 $("#buttonCart").attr("onClick", "addToCart(\'" + data.id + "\')");
+                // Checks out just this sock, without adding it to (or changing) the basket.
+                $("#buttonBuyNow").attr("href", "basket.html?buyNow=" + encodeURIComponent(data.id) + "&quantity=1")
+                    .click(function () { return buyNow(data.id, 1); });
             } else {
+                $("#buttonBuyNow").remove();
                 $("#buttonCart").addClass("disabled").attr("aria-disabled", "true")
                     .html('<i class="fa fa-ban"></i> Out of stock');
             }
@@ -232,6 +238,9 @@ _________________________________________________________ -->
             $.getJSON('/catalogue', {sort: "id", size: 3, tags: data.tag[0]}, function (data) {
                 if (data != null) {
                     $.each(data, function (index, element) {
+                        if (!/^[A-Za-z0-9-]{1,40}$/.test(String(element.id))) {
+                            return; // not a sock id: never put into the page's click handlers
+                        }
                         $('#products').append('<div class="col-md-3 col-sm-4">\
                             <div class="product same-height">\
                                     <div class="flip-container">\
@@ -256,7 +265,7 @@ _________________________________________________________ -->
                                         <p class="price" data-price="' + Number(element.price) + '">' + catalogueMoney(element.price) + '</p>\
                                         <p class="buttons">\
                                             <a href="detail.html?id=' + element.id + '" class="btn btn-default">View detail</a>\
-                                            ' + (element.count > 0 ? '<a href="#" onclick="addToCart(\'' + element.id + '\')" class="btn btn-primary"><i class="fa fa-shopping-cart"></i>Add to cart</a>' : '<a class="btn btn-primary disabled" aria-disabled="true"><i class="fa fa-ban"></i>Out of stock</a>') + ' <a href="#" class="btn btn-default wishlist-heart" title="Save to wishlist" aria-label="Save to wishlist" onclick="return saveToWishlist(\'' + element.id + '\', this)"><i class="fa fa-heart-o"></i></a>\
+                                            ' + (element.count > 0 ? '<a href="#" onclick="addToCart(\'' + element.id + '\')" class="btn btn-primary"><i class="fa fa-shopping-cart"></i>Add to cart</a> <a href="basket.html?buyNow=' + encodeURIComponent(element.id) + '&quantity=1" onclick="return buyNow(\'' + element.id + '\', 1)" class="btn btn-success buy-now" title="Check out this sock now: your basket is not changed"><i class="fa fa-bolt"></i>Buy now</a>' : '<a class="btn btn-primary disabled" aria-disabled="true"><i class="fa fa-ban"></i>Out of stock</a>') + ' <a href="#" class="btn btn-default wishlist-heart" title="Save to wishlist" aria-label="Save to wishlist" onclick="return saveToWishlist(\'' + element.id + '\', this)"><i class="fa fa-heart-o"></i></a>\
                                         </p>\
                                     </div>\
                                 </div>\

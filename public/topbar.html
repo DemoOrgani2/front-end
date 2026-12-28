@@ -12,6 +12,7 @@ _________________________________________________________ -->
                 <li id="login"><a href="#" data-toggle="modal" data-target="#login-modal">Login</a></li>
                 <li id="howdy"></li>
                 <li id="wishlist-link" style="display: none;"></li>
+                <li id="order-updates" style="display: none;"></li>
                 <li id="premium-status" style="display: none;"></li>
                 <li id="currency-picker" style="display: none;">
                     <label for="currency-select" class="sr-only">Currency</label>
@@ -154,6 +155,7 @@ _________________________________________________________ -->
         showMembershipStatus();
         renderCurrencySelect();
         renderWishlistLink();
+        renderOrderUpdatesLink();
         if (!$('#buttonWishlist').length) {
             savePendingWishlist(); // (the product page does it itself, to show the button as saved)
         }

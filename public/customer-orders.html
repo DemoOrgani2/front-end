@@ -204,6 +204,9 @@ _________________________________________________________ -->
     $(document).ready(function () {
         showFlash('#user-message');
         $.getJSON('/orders', {}, function (data) {
+                    // Orders whose status changed since last seen here get an "Updated" mark (then count as seen).
+                    var updated = {};
+                    $.each(orderUpdates(data), function (i, u) { updated[u.id] = u; });
                     $.each(data, function (index, element) {
                         var selfRef = element._links.self.href;
                         var split = selfRef.split("/");
@@ -223,14 +226,19 @@ _________________________________________________________ -->
                                 .append(document.createTextNode(describeCoupon(element) + ', -' + formatMoney(element.discount || 0, element.currency))));
                         }
                         $('<tr></tr>')
-                            .append($('<th></th>').text('# ' + id))
-                            .append($('<td></td>').text(element.date.split(".")[0].replace("T", " ")))
+                            .append($('<th></th>').text('# ' + id + ' ').append(buyNowLabel(element)).append(replacementLabel(element)))
+                            .append($('<td></td>').text(formatOrderTime(element.date) || element.date.split(".")[0].replace("T", " ")))
                             .append(totalCell)
-                            .append($('<td></td>').append(orderStatusLabel(element)))
+                            .append($('<td class="order-progress"></td>').append(orderStatusLabel(element)).append(' ')
+                                .append(returnStatusLabel(element)).append(' ')
+                                .append(updated[id] ? $('<span class="label label-danger order-updated">Updated</span>')
+                                    .attr('title', 'Was ' + statusOfKey(updated[id].from).toLowerCase() + ' when you last looked') : '')
+                                .append('<br>').append(trackingDots(element)))
                             .append($('<td></td>').append($('<a class="btn btn-primary btn-sm">View</a>')
                                 .attr('href', 'customer-order.html?order=/orders/' + encodeURIComponent(id))))
                             .appendTo('#tableOrders');
                     });
+                    markOrdersSeen(data);
                 }
         )
     });

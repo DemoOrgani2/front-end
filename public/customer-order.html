@@ -104,10 +104,12 @@ _________________________________________________________ -->
 
             <div class="col-md-9" id="customer-order">
                 <div class="box">
-                    <h2>Order #<span id="orderNumber"></span></h2>
+                    <h2>Order #<span id="orderNumber"></span> <small id="orderBuyNow"></small></h2>
 
                     <p class="lead">Order was placed on
                         <strong id="orderDate"></strong> and is currently <strong id="orderStatus"></strong>.</p>
+                    <div id="orderTracking" role="group" aria-label="Order progress"></div>
+                    <p id="orderTrackingNote" class="text-center text-muted" style="display: none;"></p>
                     <div id="orderCancelled" class="alert alert-info" style="display: none;"></div>
                     <div id="orderCancelError" class="alert alert-danger" style="display: none;"></div>
                     <p id="orderCancelBox" style="display: none;">
@@ -116,6 +118,17 @@ _________________________________________________________ -->
                     <p class="text-muted">If you have any questions, please feel
                         free to <a href="#">contact us</a>, our
                         customer service center is working for you 24/7.</p>
+
+                    <div id="orderReturns" style="display: none;">
+                        <hr>
+                        <h3>Returns and replacements</h3>
+                        <p id="returnsNote" class="text-muted"></p>
+                        <div id="returnMessage" style="display: none;"></div>
+                        <div id="returnsList"></div>
+                        <p><button id="returnStart" type="button" class="btn btn-default" style="display: none;"><i
+                                class="fa fa-undo"></i> Return or replace items</button></p>
+                        <form id="returnForm" class="well" style="display: none;" onsubmit="return false;"></form>
+                    </div>
 
                     <hr>
 
@@ -294,19 +307,47 @@ _________________________________________________________ -->
                     + '), as charged. Rate used: ' + order.exchangeRate + ' ' + order.currency + ' per US dollar.').show();
             }
             $('#orderNumber').text(id);
-            $('#orderDate').text(order.date.split(".")[0].replace("T", " "));
+            $('#orderBuyNow').empty().append(buyNowLabel(order)).append(' ').append(replacementLabel(order));
+            // Times in the shopper's own time zone, as in the progress tracker.
+            $('#orderDate').text(formatOrderTime(order.date) || order.date.split(".")[0].replace("T", " "));
             var when = function (d) {
-                return String(d).split(".")[0].replace("T", " ");
+                return formatOrderTime(d) || String(d).split(".")[0].replace("T", " ");
             };
+            // Progress tracker and the line under it ("on its way", "delivered on ...").
+            var showTracking = function (o) {
+                renderOrderTracking('#orderTracking', o);
+                var status = trackingStatusOf(o);
+                $('#orderStatus').text(status.toLowerCase());
+                var note = '';
+                var reachedAt = function (step) {
+                    var found = $.grep(o.tracking || [], function (e) { return e.status === step; })[0];
+                    return found && found.at ? formatOrderTime(found.at) : '';
+                };
+                if (status === 'DELIVERED') {
+                    note = 'Delivered on ' + reachedAt('DELIVERED') + '.';
+                } else if (status === 'SHIPPED') {
+                    note = 'Your order is on its way' + (o.shipment && o.shipment.id ? ' (shipment ' + o.shipment.id + ')' : '')
+                        + '. It was shipped on ' + reachedAt('SHIPPED') + '.';
+                } else if (status === 'CONFIRMED' && isSentForShipping(o)) {
+                    note = 'Your order is being handed to the carrier.';
+                } else if (status === 'CONFIRMED' && !isCancellable(o)) {
+                    note = 'Your order will be sent for shipping shortly.';
+                }
+                $('#orderTrackingNote').text(note).toggle(note !== '');
+            };
+            showTracking(order);
+            markOrdersSeen([$.extend({id: id}, order)]);
             var showCancelled = function (o) {
-                $('#orderStatus').text("cancelled");
+                showTracking($.extend({}, order, o));
+                markOrdersSeen([$.extend({id: id}, order, o)]);
                 $('#orderCancelBox').hide();
                 $('#orderPremiumSavings').hide();
                 var refund = !(o.refundDue > 0) ? ' Nothing was charged.'
                     : o.refundedAt ? ' A refund of ' + money(o.refundDue) + ' was issued to your card on ' + when(o.refundedAt) + '.'
                     : o.refundState === 'PENDING' ? ' A refund of ' + money(o.refundDue) + ' to your card is being processed.'
                     : ' A refund of ' + money(o.refundDue) + ' is due to you: we will be in touch to arrange it.';
-                $('#orderCancelled').text('This order was cancelled' + (o.cancelledAt ? ' on ' + when(o.cancelledAt) : '') +
+                $('#orderCancelled').text('This order was cancelled' + (order.deliveredAt ? ' after it was delivered' : '')
+                    + (o.cancelledAt ? ' on ' + when(o.cancelledAt) : '') +
                     '.' + refund + (order.pointsRedeemed > 0 ? ' The ' + order.pointsRedeemed + ' loyalty points you used '
                     + 'are back in your account.' : '')).show();
                 $('#orderLoyalty').hide();
@@ -314,15 +355,9 @@ _________________________________________________________ -->
             if (order.status === "CANCELLED") {
                 showCancelled(order);
             } else if (order.status === "PAYMENT_UNCONFIRMED") {
-                $('#orderStatus').text("waiting for payment confirmation");
                 $('#orderCancelled').text('We could not confirm your payment when this order was placed. It is on hold ' +
                     'until we have checked with the payment provider; it will then be shipped, or cancelled with nothing charged.').show();
-            } else if (isSentForShipping(order)) {
-                $('#orderStatus').text("sent for shipping");
-            } else if (!isCancellable(order)) {
-                $('#orderStatus').text("placed");
-            } else {
-                $('#orderStatus').text("placed");
+            } else if (isCancellable(order)) {
                 $('#orderCancelBox').show().append($('<small class="text-muted"></small>')
                     .text(' It will be sent for shipping after ' + new Date(order.shipAfter || order.cancellableUntil).toLocaleString()
                         + '; you can cancel until then.'));
@@ -380,8 +415,224 @@ _________________________________________________________ -->
             };
             $('#addressInvoice').replaceWith(addressBlock());
             $('#addressShipping').replaceWith(addressBlock());
+            loadReturns(id, order, money);
         });
     });
+
+    // ---- Returns and replacements ----------------------------------------------------------------------------
+
+    var sockNames = {};
+    function sockName(itemId) {
+        if (!sockNames[itemId]) {
+            sockNames[itemId] = $.getJSON('/catalogue/' + encodeURIComponent(itemId)).then(function (p) {
+                return p && p.name ? p.name : itemId;
+            }, function () { return $.Deferred().resolve(itemId).promise(); });
+        }
+        return sockNames[itemId];
+    }
+
+    function returnMessage(kind, text) {
+        $('#returnMessage').empty().append($('<div class="alert"></div>').addClass('alert-' + kind).text(text)).toggle(!!text);
+    }
+
+    function returnErrorOf(jqXHR) {
+        return (jqXHR.responseJSON && jqXHR.responseJSON.message) || 'Your request could not be sent. Please try again.';
+    }
+
+    function loadReturns(orderId, order, money) {
+        $.ajax({url: '/orders/' + orderId + '/returns', dataType: 'json', cache: false}).done(function (o) {
+            var hasReturns = o.returns && o.returns.length > 0;
+            var delivered = trackingStatusOf(order) === 'DELIVERED';
+            if (!hasReturns && !delivered) {
+                $('#orderReturns').hide();
+                return;
+            }
+            $('#orderReturns').show();
+            $('#returnsNote').text(o.eligible
+                ? 'You can return or replace items until ' + formatOrderTime(o.returnableUntil) + '. Refunds are for what you '
+                  + 'paid for the items; shipping is not refunded.'
+                : (o.reason || ''));
+            renderReturns(orderId, order, money, o.returns || []);
+            $('#returnStart').toggle(!!o.eligible).off('click').on('click', function () {
+                $(this).hide();
+                renderReturnForm(orderId, order, money, o);
+            });
+            $('#returnForm').hide().empty();
+        }).fail(function () {
+            $('#orderReturns').hide();
+        });
+    }
+
+    function renderReturnForm(orderId, order, money, o) {
+        var form = $('#returnForm').empty().show();
+        form.append('<h4>What would you like to send back?</h4>');
+        var table = $('<table class="table table-condensed return-items"><thead><tr><th>Item</th><th>Quantity</th></tr></thead><tbody></tbody></table>');
+        $.each(o.returnable, function (itemId, max) {
+            if (!(max > 0) || !/^[A-Za-z0-9-]{1,40}$/.test(itemId)) return;
+            var select = $('<select class="form-control input-sm return-qty" style="width: 80px;"></select>').attr('data-item', itemId)
+                .attr('aria-label', 'Quantity to return');
+            for (var n = 0; n <= max; n++) select.append($('<option></option>').val(n).text(n));
+            var name = $('<td></td>').text(itemId);
+            sockName(itemId).done(function (label) { name.text(label); });
+            table.find('tbody').append($('<tr></tr>').append(name).append($('<td></td>').append(select)));
+        });
+        form.append(table);
+        var types = $('<div class="form-group return-type"></div>').append('<label>I would like</label><br>');
+        $.each(o.types, function (i, t) {
+            types.append($('<label class="radio-inline"></label>')
+                .append($('<input type="radio" name="returnType">').val(t).prop('checked', i === 0))
+                .append(document.createTextNode(t === 'REPLACEMENT' ? ' A replacement (the same items again)' : ' A refund to my card')));
+        });
+        form.append(types);
+        var reason = $('<select id="returnReason" class="form-control"></select>').append('<option value="">Choose a reason</option>');
+        $.each(RETURN_REASONS, function (i, r) { reason.append($('<option></option>').val(r.code).text(r.label)); });
+        form.append($('<div class="form-group"></div>').append('<label for="returnReason">Reason</label>').append(reason));
+        form.append($('<div class="form-group"></div>').append('<label for="returnComment">Anything else we should know? (optional)</label>')
+            .append('<textarea id="returnComment" class="form-control" rows="2" maxlength="500"></textarea>'));
+        var send = $('<button type="button" id="returnSend" class="btn btn-primary"><i class="fa fa-paper-plane"></i> Send request</button>');
+        var cancel = $('<button type="button" class="btn btn-link">Cancel</button>').on('click', function () {
+            form.hide().empty();
+            $('#returnStart').show();
+        });
+        form.append(send).append(' ').append(cancel);
+        send.on('click', function () {
+            var items = form.find('.return-qty').map(function () {
+                return {itemId: $(this).attr('data-item'), quantity: Number($(this).val())};
+            }).get().filter(function (i) { return i.quantity > 0; });
+            if (!items.length) return returnMessage('danger', 'Choose how many of which items to send back.');
+            if (!reason.val()) return returnMessage('danger', 'Choose a reason.');
+            send.prop('disabled', true);
+            $.ajax({url: '/orders/' + orderId + '/returns', type: 'POST', contentType: 'application/json; charset=utf-8',
+                dataType: 'json', data: JSON.stringify({type: form.find('input[name=returnType]:checked').val(), reason: reason.val(),
+                    comment: $.trim($('#returnComment').val()) || null, items: items})
+            }).done(function () {
+                returnMessage('success', 'Your request was sent. We will let you know here once it has been reviewed.');
+                refreshSeen(orderId);
+                loadReturns(orderId, order, money);
+            }).fail(function (jqXHR) {
+                returnMessage('danger', returnErrorOf(jqXHR));
+                send.prop('disabled', false);
+            });
+        });
+    }
+
+    // Changing returns changes the order's update key: note it as seen, so it is not pointed out as news.
+    function refreshSeen(orderId) {
+        $.getJSON('/orders/' + orderId).done(function (o) { markOrdersSeen([$.extend({id: orderId}, o)]); });
+    }
+
+    function returnNote(r, money) {
+        var estimate = r.type === 'RETURN' && r.estimatedRefund > 0 ? ' Expected refund: ' + money(r.estimatedRefund)
+            + ' (what you paid for these items).' : '';
+        switch (r.status) {
+            case 'REQUESTED':
+                return 'We will review your request shortly.' + estimate;
+            case 'APPROVED':
+                return 'Approved. Please send the items to WeaveSocks Returns, 32 - 38 Scrutton Street, London EC2A 4RQ, UK, '
+                    + 'quoting return #' + r.id + ', then tell us below that they are on their way.' + estimate;
+            case 'SENT_BACK':
+                return 'Thank you: you sent the items back on ' + formatOrderTime(r.sentBackAt)
+                    + (r.returnTrackingNumber ? ' (' + (r.returnCarrier ? r.returnCarrier + ' ' : '') + r.returnTrackingNumber + ')' : '')
+                    + '. We will let you know here when they arrive.' + estimate;
+            case 'RECEIVED':
+                if (r.type === 'REPLACEMENT') {
+                    return r.replacementState === 'WAITING' ? 'We have received the items. Your replacement will be sent as soon '
+                        + 'as it is back in stock.' : 'We have received the items. Your replacement is being prepared.';
+                }
+                return 'We have received the items. Your refund' + (r.refundAmount > 0 ? ' of ' + money(r.refundAmount) : '')
+                    + ' is being processed.';
+            case 'REFUNDED':
+                return (r.refundAmount > 0 ? 'A refund of ' + money(r.refundAmount) + ' was issued to your card'
+                    + (r.refundedAt ? ' on ' + formatOrderTime(r.refundedAt) : '') + '.' : 'Nothing was paid by card for these items.')
+                    + (r.shippingRefunded > 0 ? ' It includes the ' + money(r.shippingRefunded) + ' shipping, as the whole order '
+                        + 'came back for our mistake.' : '')
+                    + (r.couponReturned ? ' Your coupon ' + r.couponReturned + ' can be used again.' : '');
+            case 'REPLACED':
+                return 'Your replacement is on its way: ';
+            case 'REJECTED':
+                return 'We could not accept this return' + (r.rejectReason ? ': ' + r.rejectReason : '.');
+            case 'CANCELLED':
+                return 'You cancelled this request.';
+        }
+        return '';
+    }
+
+    function renderReturns(orderId, order, money, list) {
+        var box = $('#returnsList').empty();
+        $.each(list.slice().reverse(), function (i, r) { // newest first
+            var panel = $('<div class="panel panel-default return-request"></div>').attr('data-id', r.id).attr('data-status', r.status);
+            var heading = $('<div class="panel-heading"></div>')
+                .append($('<strong></strong>').text(r.type === 'REPLACEMENT' ? 'Replacement' : 'Refund'))
+                .append(document.createTextNode(' requested ' + formatOrderTime(r.createdAt) + ' · return #' + r.id.slice(-6)));
+            var body = $('<div class="panel-body"></div>');
+            var tracker = $('<div class="return-tracker"></div>');
+            renderReturnTracking(tracker, r);
+            body.append(tracker);
+            var items = $('<p class="return-lines"></p>');
+            $.each(r.items, function (j, l) {
+                var span = $('<span></span>').text(l.itemId + ' × ' + l.quantity);
+                sockName(l.itemId).done(function (name) { span.text(name + ' × ' + l.quantity); });
+                if (j > 0) items.append(', ');
+                items.append(span);
+            });
+            body.append(items);
+            body.append($('<p class="text-muted"></p>').text('Reason: ' + returnReasonLabel(r.reason) + (r.comment ? ' (' + r.comment + ')' : '')));
+            var note = $('<p class="return-note"></p>').text(returnNote(r, money));
+            if (r.status === 'REPLACED' && r.replacementOrderId && /^[a-f0-9]{24}$/.test(r.replacementOrderId)) {
+                note.append($('<a></a>').attr('href', 'customer-order.html?order=/orders/' + r.replacementOrderId)
+                    .text('order #' + r.replacementOrderId)).append('.');
+            }
+            body.append(note);
+            var points = [];
+            if (r.pointsReturned > 0) points.push(r.pointsReturned + ' loyalty points you spent on these items are back in your account.');
+            if (r.pointsTakenBack > 0) points.push(r.pointsTakenBack + ' points these items had earned were taken back.');
+            if (r.pointsShortfallDeducted > 0) points.push('Points these items had earned were already spent, so their value ('
+                + money(r.pointsShortfallDeducted) + ') was taken off the refund.');
+            if (points.length) body.append($('<p class="return-points text-success"></p>').text(points.join(' ')));
+            if (r.status === 'APPROVED') {
+                // Optional: tell us the parcel is on its way (carrier and tracking number, if there is one).
+                var sent = $('<form class="form-inline return-sent" onsubmit="return false;"></form>')
+                    .append($('<input type="text" class="form-control input-sm return-carrier" maxlength="40" placeholder="Carrier (optional)">')
+                        .attr('aria-label', 'Carrier'))
+                    .append(' ')
+                    .append($('<input type="text" class="form-control input-sm return-tracking-number" maxlength="40" placeholder="Tracking number (optional)">')
+                        .attr('aria-label', 'Tracking number'))
+                    .append(' ');
+                sent.append($('<button type="button" class="btn btn-primary btn-sm return-sent-button"><i class="fa fa-paper-plane"></i> I have sent it</button>')
+                    .on('click', function () {
+                        var b = $(this).prop('disabled', true);
+                        $.ajax({url: '/returns/' + r.id + '/sent', type: 'POST', dataType: 'json', contentType: 'application/json; charset=utf-8',
+                            data: JSON.stringify({carrier: $.trim(sent.find('.return-carrier').val()) || null,
+                                trackingNumber: $.trim(sent.find('.return-tracking-number').val()) || null})
+                        }).done(function () {
+                            returnMessage('success', 'Thank you. We will let you know here when the items arrive.');
+                            refreshSeen(orderId);
+                            loadReturns(orderId, order, money);
+                        }).fail(function (jqXHR) {
+                            returnMessage('danger', returnErrorOf(jqXHR));
+                            b.prop('disabled', false);
+                        });
+                    }));
+                body.append(sent).append('<br>');
+            }
+            if (r.status === 'REQUESTED' || r.status === 'APPROVED') {
+                body.append($('<button type="button" class="btn btn-default btn-sm return-cancel">Cancel this request</button>')
+                    .on('click', function () {
+                        if (!confirm('Cancel this return request?')) return;
+                        var b = $(this).prop('disabled', true);
+                        $.ajax({url: '/returns/' + r.id + '/cancel', type: 'POST', dataType: 'json'}).done(function () {
+                            returnMessage('info', 'Your return request was cancelled.');
+                            refreshSeen(orderId);
+                            loadReturns(orderId, order, money);
+                        }).fail(function (jqXHR) {
+                            returnMessage('danger', returnErrorOf(jqXHR));
+                            b.prop('disabled', false);
+                        });
+                    }));
+            }
+            box.append(panel.append(heading).append(body));
+        });
+    }
 </script>
 
 </body>

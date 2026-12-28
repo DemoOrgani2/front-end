@@ -1,0 +1,10 @@
+.sign-in { max-width: 480px; margin: 40px auto; }
+.filters { margin: 10px 0 20px; }
+.return-card .panel-heading .label { margin-left: 6px; }
+.return-card .meta { color: #777; }
+.return-card .states .label { margin-right: 6px; display: inline-block; margin-bottom: 4px; }
+.return-card .actions { margin-top: 10px; }
+.return-card .actions .btn { margin: 0 6px 6px 0; }
+.return-card .problem { color: #a94442; }
+.return-card table { margin-bottom: 8px; }
+.empty { padding: 30px; text-align: center; color: #777; }

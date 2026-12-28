@@ -56,7 +56,7 @@
                 <ul class="breadcrumb">
                     <li><a href="index.html">Home</a>
                     </li>
-                    <li>Shopping cart</li>
+                    <li id="basketCrumb">Shopping cart</li>
                 </ul>
             </div>
 
@@ -65,8 +65,10 @@
                 <div class="box">
 
                     <form action="customer-orders.html">
-                        <h1>Shopping cart</h1>
-                        <p class="text-muted" id="numItemsInCart"></p>
+                        <h1 id="basketTitle">Shopping cart</h1>
+                        <p class="text-muted" id="basketItemCount"></p>
+                        <div id="buyNowNotice" class="alert alert-info" style="display: none;"><i class="fa fa-bolt"></i>
+                            Buy now: only this sock is in this order. Your basket is not changed.</div>
                         <div class="table-responsive">
                             <table class="table">
                                 <thead>
@@ -94,13 +96,13 @@
 
                         <div class="box-footer">
                             <div class="pull-left">
-                                <a href="category.html" class="btn btn-default"><i
+                                <a href="category.html" id="continueShopping" class="btn btn-default"><i
                                         class="fa fa-chevron-left"></i> Continue
                                     shopping</a>
                             </div>
                             <div class="pull-right">
-                                <a class="btn btn-default" onclick="updateCart()"><i
-                                        class="fa fa-refresh"></i> Update basket
+                                <a class="btn btn-default" id="updateBasket" onclick="updateCart()"><i
+                                        class="fa fa-refresh"></i> <span>Update basket</span>
                                 </a>
                                 <button id="orderButton" type="submit" class="btn btn-primary" disabled>
                                     Proceed to checkout <i class="fa fa-chevron-right"></i>
@@ -355,6 +357,12 @@ _________________________________________________________ -->
     // function updateCart()
 	// for each item row in cart table call updateToCart (client.js - updateToCart(itemId, quantity, callback))
 	function updateCart() {
+		if (buyNowLine) {
+			// Buy now: the quantity is part of the page address; the basket is not touched.
+			var q = parseInt($('#cart-list input[type=number]').first().val(), 10);
+			location.href = 'basket.html?buyNow=' + encodeURIComponent(buyNowLine.itemId) + '&quantity=' + (q >= 1 ? q : 1);
+			return;
+		}
 		console.log("Updating Cart");
 		var cartsize = document.getElementById("cart-list").rows.length;
 		console.log("cart-list size: " + cartsize);
@@ -379,6 +387,9 @@ _________________________________________________________ -->
     // here is a preview; orders re-checks the coupon when the order is placed, and refuses the order if its total
     // differs from the one shown here (window.shownOrderTotal), so nothing else is ever charged.
     // Premium members: 10% off the items first, then the coupon on what is left, and free shipping.
+    // Buy now (basket.html?buyNow=<sock id>&quantity=<n>): this one sock at its catalogue price, instead of the basket.
+    var buyNowLine = buyNowFromPage();
+
     var checkout = {subtotal: 0, discount: 0, coupon: "", couponType: "", couponValue: 0, membership: null,
         loyalty: null, usePoints: false};
 
@@ -574,7 +585,8 @@ _________________________________________________________ -->
         }
         $('#coupon-apply').prop('disabled', true);
         $.ajax({
-            url: '/coupons/' + encodeURIComponent(code),
+            url: '/coupons/' + encodeURIComponent(code) + (buyNowLine ? '?buyNow=' + encodeURIComponent(buyNowLine.itemId)
+                + '&quantity=' + encodeURIComponent(buyNowLine.quantity) : ''),
             type: 'GET',
             dataType: 'json',
             cache: false
@@ -636,7 +648,23 @@ _________________________________________________________ -->
 
         // Messages carried over a reload (e.g. a quantity that is not in stock).
         showFlash('#user-message');
-        $.getJSON('/cart', {}, function (data) {
+        if (buyNowLine) {
+            document.title = 'Buy now';
+            $('#basketTitle').text('Buy now');
+            $('#basketCrumb').text('Buy now');
+            $('#buyNowNotice').show();
+            $('#updateBasket span').text('Update quantity');
+            $('#continueShopping').attr('href', 'detail.html?id=' + encodeURIComponent(buyNowLine.itemId))
+                .html('<i class="fa fa-chevron-left"></i> Back to product');
+            $('#orderButton').html('Buy now <i class="fa fa-chevron-right"></i>');
+        }
+        // The basket's lines, or for buy now the one sock (priced below from the catalogue, as orders prices it).
+        var loadLines = buyNowLine ? function (cb) {
+            cb([{itemId: buyNowLine.itemId, quantity: buyNowLine.quantity, unitPrice: null}]);
+        } : function (cb) {
+            return $.getJSON('/cart', {}, cb);
+        };
+        loadLines(function (data) {
             if (data != null) {
                 var cartTotal = 0, cartCents = 0;
                 var numItemsInCart = 0;
@@ -648,6 +676,9 @@ _________________________________________________________ -->
                     if (element != null && element.itemId != null && element.itemId != "null") {
                         $.getJSON('/catalogue/' + element.itemId, function (data) {
                             console.log(JSON.stringify(data));
+                            if (element.unitPrice == null) {
+                                element.unitPrice = data.price; // buy now: today's catalogue price
+                            }
                             // The unit price held in the cart (what orders charges, not today's catalogue price), in the
                             // shopper's currency, converted once; lines and totals in whole cents.
                             var unitCents = Currency.convertCents(Currency.toCents(element.unitPrice), shopRate(shopCurrency()));
@@ -663,16 +694,19 @@ _________________________________________________________ -->
                                                     <a href="#">' + data.name + '</a>\
                                                 </td>\
                                                 <td id="' + element.itemId + '">\
-                                                    <input type="number" min="1" value="' + element.quantity + '" class="form-control">\
+                                                    <input type="number" min="1"' + (buyNowLine ? ' max="20"' : '') + ' value="' + element.quantity + '" class="form-control">\
                                                 </td>\
                                                 <td>' + formatMoney(unitCents / 100) + '</td>\
                                                 <td class="line-discount">' + formatMoney(0) + '</td>\
                                                 <td class="line-total">' + formatMoney(lineCents / 100) + '</td>\
-                                                <td>\
+                                                <td class="row-actions">\
                                                     <a href="#" class="save-for-later" title="Save for later" aria-label="Save for later" onclick="saveForLater(\'' + data.id + '\').done(function () { setFlash(\'Saved to your wishlist.\'); location.reload(); }).fail(function (x) { alert((x.responseJSON && x.responseJSON.message) || \'Could not save it for later.\'); }); return false;"><i class="fa fa-heart-o"></i></a>\
                                                     <a href="#" onclick="deleteFromCart(\'' + data.id + '\')"><i class="fa fa-trash-o"></i></a>\
                                                 </td>\
                                             </tr>');
+                            if (buyNowLine) {
+                                row.find('.row-actions').empty(); // nothing to save for later or remove: not the basket
+                            }
                             $('#cart-list').append(row);
                             // The catalogue price has changed since the sock was put in the basket: the basket price applies.
                             if (Currency.toCents(data.price) !== Currency.toCents(element.unitPrice)) {
@@ -688,9 +722,17 @@ _________________________________________________________ -->
                             cartTotal = cartCents / 100;
                             console.log("Cur total: " + cartTotal);
                             numItemsInCart = numItemsInCart + element.quantity;
+                        }).fail(function () {
+                            if (buyNowLine) {
+                                $("#user-message").html('<div class="alert alert-danger" role="alert">This sock is not available.</div>');
+                            }
                         }).always(function () {
                             console.log("Final counts: $" + cartTotal + ", with " + numItemsInCart + " items.");
-                            $('#orderButton').prop('disabled', false);
+                            if (buyNowLine && numItemsInCart === 0) {
+                                return; // nothing to buy: the button stays disabled
+                            }
+                            // Only once every line is priced: before that the total shown is not the whole basket's.
+                            $('#orderButton').prop('disabled', pending > 1);
                             if ($('p#address').text() === 'No address saved for user.' || $('p#number').text() === 'No credit card saved for user.') {
                                 $('#orderButton').off('click').click(function(event) {
                                     event.stopPropagation();
@@ -703,7 +745,7 @@ _________________________________________________________ -->
                                     if (orderPlaced == false) {
                                       orderPlaced = true;
                                       // Allow another attempt if the order was rejected (e.g. coupon no longer valid).
-                                      orderPlaced = order();
+                                      orderPlaced = order(buyNowLine);
                                       if (!orderPlaced) {
                                           // Membership may have changed (e.g. a renewal that did not go through): re-price.
                                           getMembership(true).done(function (m) {
@@ -718,7 +760,8 @@ _________________________________________________________ -->
 				    }
                                 });
                             }
-                            $('#numItemsInCart').text('You currently have ' + numItemsInCart + ' item(s) in your cart.');
+                            $('#basketItemCount').text(buyNowLine ? 'You are buying ' + numItemsInCart + ' item(s) now.'
+                                : 'You currently have ' + numItemsInCart + ' item(s) in your cart.');
                             checkout.subtotal = cartTotal;
                             renderSummary();
                             pending--;

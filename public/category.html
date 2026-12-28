@@ -236,6 +236,9 @@ _________________________________________________________ -->
                 $.getJSON('/catalogue', {page: page, size: size, tags: tags}, function (data) {
                     if (data != null) {
                         $.each(data, function (index, element) {
+                            if (!/^[A-Za-z0-9-]{1,40}$/.test(String(element.id))) {
+                                return; // not a sock id: never put into the page's click handlers
+                            }
                             $('#products').append('<div class="col-md-4 col-sm-6">\
                             <div class="product">\
                                     <div class="flip-container">\
@@ -260,7 +263,7 @@ _________________________________________________________ -->
                                         <p class="price" data-price="' + Number(element.price) + '">' + catalogueMoney(element.price) + '</p>\
                                         <p class="buttons">\
                                             <a href="detail.html?id=' + element.id + '" class="btn btn-default">View detail</a>\
-                                            ' + (element.count > 0 ? '<a href="#" onclick="addToCart(\'' + element.id + '\')" class="btn btn-primary"><i class="fa fa-shopping-cart"></i>Add to cart</a>' : '<a class="btn btn-primary disabled" aria-disabled="true"><i class="fa fa-ban"></i>Out of stock</a>') + ' <a href="#" class="btn btn-default wishlist-heart" title="Save to wishlist" aria-label="Save to wishlist" onclick="return saveToWishlist(\'' + element.id + '\', this)"><i class="fa fa-heart-o"></i></a>\
+                                            ' + (element.count > 0 ? '<a href="#" onclick="addToCart(\'' + element.id + '\')" class="btn btn-primary"><i class="fa fa-shopping-cart"></i>Add to cart</a> <a href="basket.html?buyNow=' + encodeURIComponent(element.id) + '&quantity=1" onclick="return buyNow(\'' + element.id + '\', 1)" class="btn btn-success buy-now" title="Check out this sock now: your basket is not changed"><i class="fa fa-bolt"></i>Buy now</a>' : '<a class="btn btn-primary disabled" aria-disabled="true"><i class="fa fa-ban"></i>Out of stock</a>') + ' <a href="#" class="btn btn-default wishlist-heart" title="Save to wishlist" aria-label="Save to wishlist" onclick="return saveToWishlist(\'' + element.id + '\', this)"><i class="fa fa-heart-o"></i></a>\
                                         </p>\
                                     </div>\
                                 </div>\

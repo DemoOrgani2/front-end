@@ -1,4 +1,5 @@
 function login() {
+    clearOrderUpdatesCache(); // never another customer's orders, even for a minute
     var username = $('#username-modal').val();
     var password = $('#password-modal').val();
     $.ajax({
@@ -65,6 +66,7 @@ function register() {
 
 function logout() {
     try { window.sessionStorage.removeItem("pendingWishlist"); } catch (e) {}
+    clearOrderUpdatesCache();
     $.removeCookie('logged_in');
     location.reload();
 }
@@ -85,7 +87,32 @@ function resetTags() {
     location.search = $.query.remove("tags");
 }
 
-function order() {
+// Buy now: the sock and quantity being bought on their own (basket.html?buyNow=<id>&quantity=<n>), or null for the
+// basket. The basket (and its coupon) is never changed by a buy-now order.
+function buyNowFromPage() {
+    if (typeof $.query === "undefined") {
+        return null;
+    }
+    var id = String($.query.get('buyNow') || "");
+    if (!/^[A-Za-z0-9-]{1,40}$/.test(id)) {
+        return null;
+    }
+    var quantity = parseInt($.query.get('quantity'), 10);
+    return {itemId: id, quantity: quantity >= 1 ? quantity : 1};
+}
+
+// Product page: check out this one sock now, leaving the basket as it is.
+function buyNow(id, quantity) {
+    if (!$.cookie('logged_in')) {
+        // Log in first; the product page stays where it is.
+        $('#login-modal').modal('show');
+        return false;
+    }
+    location.href = "basket.html?buyNow=" + encodeURIComponent(id) + "&quantity=" + encodeURIComponent(quantity || 1);
+    return false;
+}
+
+function order(buyNow) {
     if (!$.cookie('logged_in')) {
         $("#user-message").html('<div class="alert alert-danger alert-dismissible" role="alert"><button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button> You must be logged in to place an order.</div>');
         return false;
@@ -100,6 +127,7 @@ function order() {
         contentType: "application/json; charset=utf-8",
         // The total the basket showed (in the shopper's currency): orders refuses the order if it would charge more or less.
         data: JSON.stringify($.extend(coupon ? {"coupon": coupon} : {},
+            buyNow ? {"buyNow": {"itemId": buyNow.itemId, "quantity": buyNow.quantity}} : {},
             window.shownOrderTotal != null ? {"expectedTotal": window.shownOrderTotal.toFixed(2)} : {},
             window.shownPoints > 0 ? {"points": window.shownPoints} : {})),
         success: function (data, textStatus, jqXHR) {
@@ -115,9 +143,15 @@ function order() {
                     $("#user-message .msg").text(" You saved " + formatMoney(saved, placed.currency) + " with Premium.");
                 }
                 // The basket form then goes to the order history: carry the confirmation over to that page.
-                setFlash("Order placed." + (saved > 0 ? " You saved " + formatMoney(saved, placed.currency) + " with Premium." : ""));
+                setFlash("Order placed." + (saved > 0 ? " You saved " + formatMoney(saved, placed.currency) + " with Premium." : "")
+                    + (buyNow ? " Your basket was not changed." : ""));
                 clearAppliedCoupon();
-                deleteCart();
+                if (orderIdOf(placed)) {
+                    markOrdersSeen([placed]); // its later updates are pointed out
+                }
+                if (!buyNow) {
+                    deleteCart();
+                }
                 success = true;
             }
         },
@@ -138,10 +172,15 @@ function order() {
     return success;
 }
 
-// Coupon applied on the basket page; kept for the browser session so it survives basket updates.
+// Coupon applied on the basket page; kept for the browser session so it survives basket updates. A buy-now checkout
+// keeps its own, so it neither uses nor clears the basket's coupon.
+function couponStorageKey() {
+    return buyNowFromPage() ? "buyNowCoupon" : "coupon";
+}
+
 function getAppliedCoupon() {
     try {
-        return window.sessionStorage.getItem("coupon") || "";
+        return window.sessionStorage.getItem(couponStorageKey()) || "";
     } catch (e) {
         return "";
     }
@@ -149,13 +188,13 @@ function getAppliedCoupon() {
 
 function setAppliedCoupon(code) {
     try {
-        window.sessionStorage.setItem("coupon", code);
+        window.sessionStorage.setItem(couponStorageKey(), code);
     } catch (e) {}
 }
 
 function clearAppliedCoupon() {
     try {
-        window.sessionStorage.removeItem("coupon");
+        window.sessionStorage.removeItem(couponStorageKey());
     } catch (e) {}
 }
 
@@ -310,10 +349,12 @@ function describeMembershipEnd(m) {
 
 // Savings recorded on a placed order: member discount plus the shipping that was not charged.
 function memberSavingsOf(order) {
-    if (!order || !order.member || order.status === "CANCELLED") {
+    // Returned items no longer count as saved; an order returned in full saved nothing (as orders counts it).
+    if (!order || !order.member || order.status === "CANCELLED" || order.fullyReturned) {
         return 0;
     }
-    return Math.round(((order.memberDiscount || 0) + (order.shippingWaived || 0)) * 100) / 100;
+    var member = Math.max(0, Math.round((order.memberDiscount || 0) * 100) - Math.round((order.returnedMemberDiscount || 0) * 100));
+    return (member + Math.round((order.shippingWaived || 0) * 100)) / 100;
 }
 
 function joinPremium() {
@@ -542,17 +583,314 @@ function stockLabel(count) {
     return $('<span class="label label-success stock-label">In stock</span>');
 }
 
+// "Buy now" badge for an order bought on its own (not from the basket), or nothing.
+function buyNowLabel(order) {
+    return order && order.buyNow === true
+        ? $('<span class="label label-info buy-now-label" title="Bought with Buy now, not from the basket"><i class="fa fa-bolt"></i> Buy now</span>')
+        : $();
+}
+
+// Order tracking: Pending (payment being confirmed) > Confirmed (paid, waiting to ship) > Shipped > Delivered, or
+// Cancelled. Orders works this out (trackingStatus, tracking); the same rules apply here if it is missing.
+var TRACKING_STEPS = [
+    // hint: shown under a step not reached yet
+    {status: "PENDING", label: "Pending", icon: "fa-clock-o", hint: "Order received"},
+    {status: "CONFIRMED", label: "Confirmed", icon: "fa-check", hint: "Payment being checked"},
+    {status: "SHIPPED", label: "Shipped", icon: "fa-truck", hint: "Not shipped yet"},
+    {status: "DELIVERED", label: "Delivered", icon: "fa-home", hint: "Not delivered yet"}
+];
+
+function trackingStatusOf(order) {
+    if (!order) {
+        return "CONFIRMED";
+    }
+    if (order.trackingStatus) {
+        return order.trackingStatus;
+    }
+    if (order.status === "CANCELLED") return "CANCELLED";
+    if (order.status === "PAYMENT_UNCONFIRMED") return "PENDING";
+    if (order.deliveredAt) return "DELIVERED";
+    if (order.shipment) return "SHIPPED";
+    return "CONFIRMED";
+}
+
+// Dates from orders look like 2026-12-28T10:50:15.017+0000; some browsers need the offset as +00:00.
+function parseOrderDate(s) {
+    if (!s) {
+        return null;
+    }
+    var d = new Date(String(s).replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+    return isNaN(d.getTime()) ? null : d;
+}
+
+function formatOrderTime(s) {
+    var d = parseOrderDate(s);
+    return d ? d.toLocaleString() : "";
+}
+
+// The progress tracker: each step reached is ticked with its time, the current one highlighted; a cancelled order
+// shows the steps it reached, then Cancelled.
+function renderOrderTracking(container, order) {
+    var status = trackingStatusOf(order);
+    var reached = {};
+    $.each(order.tracking || [], function (i, e) {
+        reached[e.status] = e.at || true;
+    });
+    var cancelled = status === "CANCELLED";
+    var list = $('<ol class="order-tracking"></ol>').attr('data-status', status);
+    $.each(TRACKING_STEPS, function (i, step) {
+        var at = reached[step.status];
+        var state = step.status === status ? "current" : at ? "done" : cancelled ? "skipped" : "upcoming";
+        if (cancelled && !at) {
+            return; // not reached before it was cancelled: Cancelled takes its place below
+        }
+        list.append($('<li></li>').addClass(state).attr('data-step', step.status)
+            .append($('<span class="step-icon"></span>').append($('<i class="fa"></i>').addClass(state === "done" ? "fa-check" : step.icon)))
+            .append($('<span class="step-label"></span>').text(step.label))
+            .append($('<span class="step-time"></span>').text(at && at !== true ? formatOrderTime(at) : step.hint)));
+    });
+    if (cancelled) {
+        list.append($('<li class="cancelled current" data-step="CANCELLED"></li>')
+            .append('<span class="step-icon"><i class="fa fa-times"></i></span>')
+            .append($('<span class="step-label"></span>').text("Cancelled"))
+            .append($('<span class="step-time"></span>').text(reached.CANCELLED && reached.CANCELLED !== true
+                ? formatOrderTime(reached.CANCELLED) : "")));
+    }
+    $(container).empty().append(list);
+}
+
+// Order history: a compact progress bar (one dot per step reached; red when cancelled).
+function trackingDots(order) {
+    var status = trackingStatusOf(order);
+    var reached = $.map(order.tracking || [], function (e) { return e.status; });
+    var box = $('<span class="tracking-dots"></span>').attr('data-status', status)
+        .attr('title', $.map(reached, function (s) { return s.charAt(0) + s.slice(1).toLowerCase(); }).join(' > '));
+    $.each(TRACKING_STEPS, function (i, step) {
+        var on = reached.indexOf(step.status) >= 0;
+        box.append($('<span class="dot"></span>').toggleClass('on', on).toggleClass('current', step.status === status));
+    });
+    if (status === "CANCELLED") {
+        box.addClass('cancelled');
+    }
+    return box;
+}
+
+// Order updates: the shop remembers (in this browser) each order's status as the customer last saw it, and points
+// out orders that have moved on since (shipped, delivered, cancelled, confirmed). Nothing is sent anywhere.
+var ORDER_SEEN_KEY = "orderTrackingSeen";
+
+// An order's id: its own field, or the end of its self link (lists from orders carry only the link).
+function orderIdOf(o) {
+    if (!o) return null;
+    if (o.id) return String(o.id);
+    var href = o._links && o._links.self && o._links.self.href;
+    return href ? String(href).split("/").pop() : null;
+}
+
+function readSeenOrders() {
+    try {
+        var seen = JSON.parse(window.localStorage.getItem(ORDER_SEEN_KEY));
+        if (!seen || typeof seen !== "object" || Array.isArray(seen)) {
+            return null;
+        }
+        // Only order ids with one of the known statuses (anything else stored there is dropped).
+        var clean = {};
+        Object.keys(seen).forEach(function (id) {
+            if (/^[A-Za-z0-9-]{1,64}$/.test(id) && typeof seen[id] === "string"
+                    && /^(PENDING|CONFIRMED|SHIPPED|DELIVERED|CANCELLED)(@\d{1,15})?$/.test(seen[id])) {
+                clean[id] = seen[id];
+            }
+        });
+        return clean;
+    } catch (e) {
+        return null;
+    }
+}
+
+function writeSeenOrders(seen) {
+    try {
+        var ids = Object.keys(seen);
+        if (ids.length > 500) { // keep the most recent entries only
+            ids.slice(0, ids.length - 500).forEach(function (id) { delete seen[id]; });
+        }
+        window.localStorage.setItem(ORDER_SEEN_KEY, JSON.stringify(seen));
+    } catch (e) {}
+}
+
+// What counts as an order changing: its tracking status, or one of its return requests (returnsUpdatedAt).
+function updateKeyOf(o) {
+    var at = o && o.returnsUpdatedAt ? (parseOrderDate(o.returnsUpdatedAt) || {getTime: function () { return 0; }}).getTime() : 0;
+    return trackingStatusOf(o) + (at ? "@" + at : "");
+}
+
+// The status part of an update key ("DELIVERED@1766..." -> "DELIVERED").
+function statusOfKey(key) {
+    return String(key || "").split("@")[0];
+}
+
+// The orders whose status changed since the customer last saw them. Orders seen for the first time are noted as
+// they are, so the first visit (or a new browser) shows no updates.
+function orderUpdates(orders) {
+    var seen = readSeenOrders();
+    var first = seen === null;
+    seen = seen || {};
+    var updates = [], changed = first;
+    $.each(orders || [], function (i, o) {
+        var id = orderIdOf(o);
+        if (!id) return;
+        var status = updateKeyOf(o);
+        if (!Object.prototype.hasOwnProperty.call(seen, id)) {
+            seen[id] = status;
+            changed = true;
+        } else if (seen[id] !== status) {
+            updates.push({id: id, from: seen[id], status: status});
+        }
+    });
+    if (changed) {
+        writeSeenOrders(seen);
+    }
+    return updates;
+}
+
+function markOrdersSeen(orders) {
+    var seen = readSeenOrders() || {};
+    $.each(orders || [], function (i, o) {
+        var id = orderIdOf(o);
+        if (id) seen[id] = updateKeyOf(o);
+    });
+    writeSeenOrders(seen);
+    clearOrderUpdatesCache(); // the next page asks again, so the link reflects what was just seen or placed
+    $('#order-updates').hide();
+}
+
+// The top bar asks for the customer's orders at most once a minute per browser tab (not on every page view).
+var ORDERS_CACHE_KEY = "orderUpdatesCache";
+var ORDERS_CACHE_MS = 60000;
+
+function cachedOrderUpdates() {
+    var done = $.Deferred();
+    try {
+        var c = JSON.parse(window.sessionStorage.getItem(ORDERS_CACHE_KEY));
+        if (c && Array.isArray(c.orders) && Date.now() - c.at < ORDERS_CACHE_MS && Date.now() >= c.at) {
+            return done.resolve(c.orders).promise();
+        }
+    } catch (e) {}
+    $.ajax({url: "/orders", dataType: "json", cache: false}).done(function (orders) {
+        // Only what the updates need: ids and tracking status.
+        var slim = $.map(orders || [], function (o) {
+            var id = orderIdOf(o);
+            return id ? {id: id, trackingStatus: trackingStatusOf(o), returnsUpdatedAt: o.returnsUpdatedAt || null} : null;
+        });
+        try { window.sessionStorage.setItem(ORDERS_CACHE_KEY, JSON.stringify({at: Date.now(), orders: slim})); } catch (e) {}
+        done.resolve(slim);
+    }).fail(function () { done.resolve([]); });
+    return done.promise();
+}
+
+function clearOrderUpdatesCache() {
+    try { window.sessionStorage.removeItem(ORDERS_CACHE_KEY); } catch (e) {}
+}
+
+// The top bar's "Order updates (N)" link, for logged-in customers with orders that moved on.
+function renderOrderUpdatesLink() {
+    var li = $('#order-updates');
+    if (!li.length || !$.cookie('logged_in') || /customer-orders\.html$/.test(location.pathname)) {
+        return; // the order history marks them seen itself
+    }
+    cachedOrderUpdates().done(function (orders) {
+        var updates = orderUpdates(orders);
+        if (updates.length) {
+            li.empty().append($('<a href="customer-orders.html" class="order-updates"></a>').append('<i class="fa fa-truck"></i> ')
+                .append(document.createTextNode('Order updates (' + updates.length + ')'))).show();
+        }
+    });
+}
+
+// ---- Returns and replacements -------------------------------------------------------------------------------
+
+var RETURN_REASONS = [
+    {code: "DAMAGED", label: "Damaged or faulty"},
+    {code: "WRONG_ITEM", label: "Wrong item sent"},
+    {code: "NOT_AS_DESCRIBED", label: "Not as described"},
+    {code: "DOES_NOT_FIT", label: "Doesn't fit"},
+    {code: "CHANGED_MIND", label: "Changed my mind"},
+    {code: "OTHER", label: "Other (please tell us)"}
+];
+
+function returnReasonLabel(code) {
+    var r = $.grep(RETURN_REASONS, function (x) { return x.code === code; })[0];
+    return r ? r.label : code;
+}
+
+function returnStepsFor(type) {
+    return [
+        {status: "REQUESTED", label: "Requested", icon: "fa-undo", hint: ""},
+        {status: "APPROVED", label: "Approved", icon: "fa-check", hint: "Being reviewed"},
+        {status: "SENT_BACK", label: "Sent back", icon: "fa-paper-plane", hint: "Not sent yet", optional: true},
+        {status: "RECEIVED", label: "Received", icon: "fa-inbox", hint: "Not received yet"},
+        type === "REPLACEMENT"
+            ? {status: "REPLACED", label: "Replacement sent", icon: "fa-truck", hint: "Not sent yet"}
+            : {status: "REFUNDED", label: "Refunded", icon: "fa-money", hint: "Not refunded yet"}
+    ];
+}
+
+// A return request's progress, drawn like the order tracker: steps reached (with their times), then Rejected or
+// Cancelled in red if it was closed.
+function renderReturnTracking(container, r) {
+    var reached = {};
+    $.each(r.events || [], function (i, e) { reached[e.status] = e.at || true; });
+    var closed = r.status === "REJECTED" || r.status === "CANCELLED";
+    var list = $('<ol class="order-tracking return-tracking"></ol>').attr('data-status', r.status);
+    var beyond = closed || $.inArray(r.status, ["RECEIVED", "REFUNDED", "REPLACED"]) >= 0;
+    $.each(returnStepsFor(r.type), function (i, step) {
+        var at = reached[step.status];
+        if (closed && !at) return;
+        if (step.optional && !at && beyond) return; // the parcel arrived without the customer saying it was sent
+        var state = step.status === r.status ? "current" : at ? "done" : "upcoming";
+        list.append($('<li></li>').addClass(state).attr('data-step', step.status)
+            .append($('<span class="step-icon"></span>').append($('<i class="fa"></i>').addClass(state === "done" ? "fa-check" : step.icon)))
+            .append($('<span class="step-label"></span>').text(step.label))
+            .append($('<span class="step-time"></span>').text(at && at !== true ? formatOrderTime(at) : step.hint)));
+    });
+    if (closed) {
+        list.append($('<li class="cancelled current"></li>').attr('data-step', r.status)
+            .append('<span class="step-icon"><i class="fa fa-times"></i></span>')
+            .append($('<span class="step-label"></span>').text(r.status === "REJECTED" ? "Rejected" : "Cancelled"))
+            .append($('<span class="step-time"></span>').text(reached[r.status] && reached[r.status] !== true ? formatOrderTime(reached[r.status]) : "")));
+    }
+    $(container).empty().append(list);
+}
+
+// The order history's label for an order's latest return request, if any.
+function returnStatusLabel(order) {
+    var labels = {REQUESTED: "Return requested", APPROVED: "Return approved", SENT_BACK: "Return sent", RECEIVED: "Return received",
+        REFUNDED: "Refunded", REPLACED: "Replacement sent", REJECTED: "Return rejected", CANCELLED: "Return cancelled"};
+    var text = order && labels[order.returnStatus];
+    return text ? $('<span class="label label-warning return-label"></span>').text(text) : $();
+}
+
+// "Replacement for #..." badge on a free replacement order.
+function replacementLabel(order) {
+    return order && order.replacementFor
+        ? $('<span class="label label-default replacement-label"></span>').append('<i class="fa fa-refresh"></i> ')
+            .append(document.createTextNode('Replacement for #' + String(order.replacementFor).slice(-6)))
+            .attr('title', 'Sent free of charge to replace items of order ' + order.replacementFor)
+        : $();
+}
+
 function orderStatusLabel(order) {
-    if (order && order.status === "CANCELLED") {
-        return $('<span class="label label-default">Cancelled</span>');
+    switch (trackingStatusOf(order)) {
+        case "CANCELLED":
+            return $('<span class="label label-default">Cancelled</span>');
+        case "PENDING":
+            return $('<span class="label label-warning">Pending</span>');
+        case "SHIPPED":
+            return $('<span class="label label-primary"><i class="fa fa-truck"></i> Shipped</span>');
+        case "DELIVERED":
+            return $('<span class="label label-info"><i class="fa fa-home"></i> Delivered</span>');
+        default:
+            return $('<span class="label label-success">Confirmed</span>');
     }
-    if (order && order.status === "PAYMENT_UNCONFIRMED") {
-        return $('<span class="label label-warning">Payment pending</span>');
-    }
-    if (isSentForShipping(order)) {
-        return $('<span class="label label-primary">Sent for shipping</span>');
-    }
-    return $('<span class="label label-success">Placed</span>');
 }
 
 // Handed to the shipping service (after the cancellation window, or at placement for older orders).

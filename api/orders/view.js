@@ -7,7 +7,10 @@
   var FIELDS = ["id", "customerId", "date", "status", "total", "subtotal", "shipping", "discount", "couponCode", "couponType",
     "couponValue", "member", "memberDiscount", "shippingWaived", "cancellableUntil", "cancelledAt", "refundDue",
     "refundedAt", "refundState", "shipAfter", "shipmentRequestedAt", "currency", "exchangeRate",
-    "pointsRedeemed", "pointsDiscount", "pointsEarned", "pointsToEarn"];
+    "pointsRedeemed", "pointsDiscount", "pointsEarned", "pointsToEarn", "buyNow", "confirmedAt", "deliveredAt",
+    "trackingStatus", "returnStatus", "returnsUpdatedAt", "replacementFor", "returnRefunded", "fullyReturned",
+    "returnedMemberDiscount"];
+  var TRACKING = ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"];
 
   module.exports = function customerOrderView(order) {
     if (!order || typeof order !== "object") {
@@ -32,6 +35,14 @@
       });
     }
     view.shipment = order.shipment ? {id: order.shipment.id} : null;
+    // Order progress: the steps reached and when (only known steps, and only their status and time).
+    if (Array.isArray(order.tracking)) {
+      view.tracking = order.tracking.filter(function (e) {
+        return e && TRACKING.indexOf(e.status) >= 0;
+      }).map(function (e) {
+        return {status: e.status, at: typeof e.at === "string" ? e.at : null};
+      });
+    }
     // The pages read the order id from its self link.
     if (order._links && order._links.self && typeof order._links.self.href === "string") {
       view._links = {self: {href: order._links.self.href}};
