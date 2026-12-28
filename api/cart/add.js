@@ -20,7 +20,7 @@
     quantity = Math.max(1, Math.floor(Number(quantity) || 1));
     async.waterfall([
         function (callback) {
-          request(endpoints.catalogueUrl + "/catalogue/" + encodeURIComponent(String(itemId)), function (error, response, body) {
+          request({uri: endpoints.catalogueUrl + "/catalogue/" + encodeURIComponent(String(itemId)), timeout: 5000}, function (error, response, body) {
             if (error) {
               return callback(error);
             }
@@ -38,7 +38,7 @@
         },
         function (item, callback) {
           // How many are already in the basket: adding one must stay within stock and the per-item limit.
-          request(endpoints.cartsUrl + "/" + custId + "/items", function (error, response, body) {
+          request({uri: endpoints.cartsUrl + "/" + custId + "/items", timeout: 5000}, function (error, response, body) {
             var inCart = 0, existing = null;
             try {
               (JSON.parse(body) || []).forEach(function (line) {
@@ -71,11 +71,13 @@
             uri: endpoints.cartsUrl + "/" + custId + "/items",
             method: 'PATCH',
             json: true,
+            timeout: 5000,
             body: {itemId: item.id, quantity: inCart + quantity, unitPrice: existing.unitPrice}
           } : {
             uri: endpoints.cartsUrl + "/" + custId + "/items",
             method: 'POST',
             json: true,
+            timeout: 5000,
             body: existing ? {itemId: item.id, unitPrice: item.price} : {itemId: item.id, unitPrice: item.price, quantity: quantity}
           };
           request(options, function (error, response) {

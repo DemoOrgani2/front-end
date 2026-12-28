@@ -34,7 +34,19 @@
               console.log("No orders found for user: " + custId);
               return callback(null, []);
             }
-            callback(null, (JSON.parse(body)._embedded.customerOrders || []).map(customerOrderView));
+            var orders = null;
+            try {
+              var parsed = response.statusCode === 200 ? JSON.parse(body) : null;
+              orders = parsed && parsed._embedded ? parsed._embedded.customerOrders || [] : null;
+            } catch (e) {}
+            if (!Array.isArray(orders)) {
+              // e.g. 403 if the internal token is wrong: an error for this request, not a crash of the shop
+              console.log("Orders could not be read: HTTP " + response.statusCode);
+              var failed = new Error("Your orders are not available right now.");
+              failed.status = 503;
+              return callback(failed);
+            }
+            callback(null, orders.map(customerOrderView));
           });
         }
     ],

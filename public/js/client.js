@@ -64,6 +64,7 @@ function register() {
 }
 
 function logout() {
+    try { window.sessionStorage.removeItem("pendingWishlist"); } catch (e) {}
     $.removeCookie('logged_in');
     location.reload();
 }
@@ -439,7 +440,7 @@ var PENDING_WISHLIST = "pendingWishlist";
 // The heart buttons on product cards and pages. Visitors are asked to log in, and the product is saved once they have.
 function saveToWishlist(id, button) {
     if (!$.cookie('logged_in')) {
-        try { window.sessionStorage.setItem(PENDING_WISHLIST, id); } catch (e) {}
+        rememberPendingWishlist(id);
         $('#login-modal').modal('show');
         return false;
     }
@@ -455,9 +456,19 @@ function saveToWishlist(id, button) {
 }
 
 // After logging in: save the product the visitor wanted to save. Returns a promise of the product id (or nothing).
+// Kept for 15 minutes, in this tab only, and dropped at logout: so it is saved for the visitor who clicked, not for
+// whoever logs in on this tab later.
+function rememberPendingWishlist(id) {
+    try { window.sessionStorage.setItem(PENDING_WISHLIST, JSON.stringify({id: id, at: Date.now()})); } catch (e) {}
+}
+
 function savePendingWishlist() {
     var id = null;
-    try { id = window.sessionStorage.getItem(PENDING_WISHLIST); } catch (e) {}
+    try {
+        var pending = JSON.parse(window.sessionStorage.getItem(PENDING_WISHLIST) || "null");
+        id = pending && typeof pending.id === "string" && Date.now() - pending.at < 15 * 60 * 1000 ? pending.id : null;
+        if (pending && !id) window.sessionStorage.removeItem(PENDING_WISHLIST);
+    } catch (e) {}
     var done = $.Deferred();
     if (!id || !$.cookie('logged_in')) {
         return done.resolve(null).promise();
@@ -478,9 +489,9 @@ function renderWishlistLink() {
     if (!li.length || !$.cookie('logged_in')) {
         return;
     }
-    $.ajax({url: "/wishlist", dataType: "json", cache: false}).done(function (items) {
+    $.ajax({url: "/wishlist/count", dataType: "json", cache: false}).done(function (r) {
         li.empty().append($('<a href="customer-wishlist.html"></a>').append('<i class="fa fa-heart"></i> ')
-            .append(document.createTextNode('Wishlist' + (items.length ? ' (' + items.length + ')' : '')))).show();
+            .append(document.createTextNode('Wishlist' + (r.count ? ' (' + r.count + ')' : '')))).show();
     });
 }
 
@@ -495,7 +506,7 @@ function showWishlistButton(id) {
     button.off('click').on('click', function (e) {
         e.preventDefault();
         if (!$.cookie('logged_in')) {
-            try { window.sessionStorage.setItem(PENDING_WISHLIST, id); } catch (err) {}
+            rememberPendingWishlist(id);
             $('#login-modal').modal('show');
             return;
         }

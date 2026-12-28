@@ -47,6 +47,25 @@
         method: method, json: true, body: body, timeout: 3000, headers: {"X-Internal-Token": INTERNAL_TOKEN}}, callback);
   }
 
+  // The catalogue, for names, prices and stock on the wishlist page (only that page: the top bar uses /count).
+  function catalogueList(callback) {
+    request({uri: endpoints.catalogueUrl + "/catalogue?size=1000", json: true, timeout: 3000}, function (error, response, catalogue) {
+      callback(!error && response.statusCode === 200 && Array.isArray(catalogue) ? catalogue : []);
+    });
+  }
+
+  // How many products are saved, for the top bar (no catalogue lookup).
+  app.get("/wishlist/count", function (req, res) {
+    var custId = customer(req, res);
+    if (!custId) return;
+    orders("GET", custId, null, undefined, function (error, response, saved) {
+      if (error || response.statusCode !== 200 || !Array.isArray(saved)) {
+        return reply(res, 503, {message: "Your wishlist is not available right now."});
+      }
+      reply(res, 200, {count: saved.length});
+    });
+  });
+
   app.get("/wishlist", function (req, res) {
     var custId = customer(req, res);
     if (!custId) return;
@@ -54,7 +73,7 @@
       if (error || response.statusCode !== 200 || !Array.isArray(saved)) {
         return reply(res, 503, {message: "Your wishlist is not available right now."});
       }
-      request({uri: endpoints.catalogueUrl + "/catalogue?size=1000", json: true, timeout: 3000}, function (error, response, catalogue) {
+      catalogueList(function (catalogue) {
         var byId = {};
         (Array.isArray(catalogue) ? catalogue : []).forEach(function (p) { byId[p.id] = p; });
         reply(res, 200, saved.map(function (w) {
@@ -108,6 +127,34 @@
     });
   });
 
+  // "Save for later" from the basket: saved to the wishlist first, then taken out of the basket. If saving fails, it
+  // stays in the basket.
+  app.post("/wishlist/from-cart/:id", function (req, res) {
+    var custId = customer(req, res);
+    if (!custId || !fromShop(req, res)) return;
+    var id = req.params.id;
+    if (!ITEM_ID.test(id)) {
+      return reply(res, 400, {message: "Invalid product."});
+    }
+    request({uri: endpoints.cartsUrl + "/" + custId + "/items", json: true, timeout: 3000}, function (error, response, lines) {
+      var line = Array.isArray(lines) ? lines.filter(function (l) { return l && l.itemId === id; })[0] : null;
+      if (error || !line) {
+        return reply(res, 404, {message: "That product is not in your basket."});
+      }
+      orders("PUT", custId, id, {price: line.unitPrice}, function (error, response, body) {
+        if (!error && response.statusCode === 409 && body && typeof body.message === "string") {
+          return reply(res, 409, {message: body.message + " It stays in your basket."});
+        }
+        if (error || response.statusCode !== 200) {
+          return reply(res, 503, {message: "Could not save it for later right now. It stays in your basket."});
+        }
+        request({uri: endpoints.cartsUrl + "/" + custId + "/items/" + encodeURIComponent(id), method: "DELETE", timeout: 3000}, function (error) {
+          reply(res, 200, {saved: true, removedFromCart: !error});
+        });
+      });
+    });
+  });
+
   // Move to the basket. The product is first taken off the wishlist (atomically: of two moves at once only one gets
   // it), then added to the basket with the basket's rules; if the basket refuses it, it goes back on the wishlist as
   // it was saved. So it is in the basket at most once, and never lost.
@@ -133,50 +180,23 @@
       var putBack = function (done) {
         request({uri: endpoints.ordersUrl + "/wishlist/" + encodeURIComponent(custId) + "/" + encodeURIComponent(id) + "/restore",
             method: "POST", json: true, timeout: 3000, headers: {"X-Internal-Token": INTERNAL_TOKEN},
-            body: {priceWhenAdded: taken.item.priceWhenAdded, addedAt: taken.item.addedAt}}, function (error, response) {
+            body: {priceWhenAdded: taken.item.priceWhenAdded, addedAt: taken.item.addedAt}}, function (error, response, body) {
           if (error || response.statusCode !== 200) {
             console.log("Wishlist: could not put " + id + " back for " + custId + ": " + (error ? error.message : response.statusCode));
+            return done(false);
           }
-          done();
+          done(!(body && body.restored === false));
         });
       };
       addToCart(custId, id, quantity, function (err, statusCode, product) {
         if (err && (err.status === 409 || err.status === 404)) {
-          return putBack(function () { reply(res, err.status, {message: err.message + " It stays on your wishlist."}); });
+          return putBack(function (ok) { reply(res, err.status, {message: err.message + (ok ? " It stays on your wishlist." : " Your wishlist filled up meanwhile, so it could not go back on it.")}); });
         }
         if (err || statusCode !== 201) {
-          return putBack(function () { reply(res, 503, {message: "Could not add it to your basket right now. It stays on your wishlist."}); });
+          return putBack(function (ok) { reply(res, 503, {message: "Could not add it to your basket right now." + (ok ? " It stays on your wishlist." : "")}); });
         }
         reply(res, 200, {moved: true, quantity: quantity,
             message: (quantity > 1 ? quantity + " x " : "") + (product && product.name ? product.name : "It") + " " + (quantity > 1 ? "are" : "is") + " in your basket."});
-      });
-    });
-  });
-
-  // "Save for later" from the basket: saved to the wishlist first, then taken out of the basket. If saving fails, it
-  // stays in the basket.
-  app.post("/wishlist/from-cart/:id", function (req, res) {
-    var custId = customer(req, res);
-    if (!custId || !fromShop(req, res)) return;
-    var id = req.params.id;
-    if (!ITEM_ID.test(id)) {
-      return reply(res, 400, {message: "Invalid product."});
-    }
-    request({uri: endpoints.cartsUrl + "/" + custId + "/items", json: true, timeout: 3000}, function (error, response, lines) {
-      var line = Array.isArray(lines) ? lines.filter(function (l) { return l && l.itemId === id; })[0] : null;
-      if (error || !line) {
-        return reply(res, 404, {message: "That product is not in your basket."});
-      }
-      orders("PUT", custId, id, {price: line.unitPrice}, function (error, response, body) {
-        if (!error && response.statusCode === 409 && body && typeof body.message === "string") {
-          return reply(res, 409, {message: body.message + " It stays in your basket."});
-        }
-        if (error || response.statusCode !== 200) {
-          return reply(res, 503, {message: "Could not save it for later right now. It stays in your basket."});
-        }
-        request({uri: endpoints.cartsUrl + "/" + custId + "/items/" + encodeURIComponent(id), method: "DELETE", timeout: 3000}, function (error) {
-          reply(res, 200, {saved: true, removedFromCart: !error});
-        });
       });
     });
   });
